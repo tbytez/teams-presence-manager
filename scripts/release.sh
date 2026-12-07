@@ -27,7 +27,8 @@ trap 'rm -rf "$STAGING"' EXIT
 
 echo "==> Staging release assets"
 # Spaces become dots in asset names so download URLs need no escaping.
-WIN_EXE=$(ls "$WIN_NSIS"/*x64-setup.exe)
+WIN_EXE="$WIN_NSIS/Teams Presence Manager_${VERSION}_x64-setup.exe"
+[ -f "$WIN_EXE" ] || { echo "error: $WIN_EXE not found"; exit 1; }
 cp "$WIN_EXE" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-setup.exe"
 cp "$WIN_EXE.sig" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-setup.exe.sig" 2>/dev/null \
   || { echo "error: missing Windows updater signature — is TAURI_SIGNING_PRIVATE_KEY set?"; exit 1; }
