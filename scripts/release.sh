@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO="QuantumTarek/teams-presence-manager"
+REPO="tbytez/teams-presence-manager"
 VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
 TAG="v$VERSION"
 echo "==> Building v$VERSION artifacts"

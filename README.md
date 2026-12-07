@@ -25,6 +25,7 @@ The implementation is based on the Microsoft Graph authentication and presence p
 - Optional launch-at-login registration; when enabled the app starts hidden in the system tray.
 - Offline prayer-time calculation; no prayer-time API is called at runtime.
 - Local settings and scheduler state in the OS config directory.
+- **Automatic updates** — the app checks GitHub releases every 4 hours, cryptographically verifies downloads, installs them silently, and restarts itself.
 
 ## Important Microsoft Teams limitations
 
@@ -110,7 +111,30 @@ The application icon source artwork is `artwork/icon.svg` (rendered to `app-icon
 npx tauri icon app-icon.png
 ```
 
+## Automatic updates
+
+The app self-updates from GitHub releases. A background task checks the
+latest release 60 seconds after launch and then every 4 hours; when a newer
+version exists it is downloaded, verified against a minisign public key
+compiled into the app, installed silently, and the app restarts into the new
+version. You can also check manually in **Advanced → App updates**.
+
+Because verification uses the bundled minisign key — not the operating
+system's trust store — updates stay cryptographically trustworthy even though
+the binaries themselves are not Authenticode/notarization signed. The private
+signing key lives only on the build machine at
+`~/.tauri/teams-presence-manager.key` (never committed; regenerating it means
+existing installs can no longer update, so back it up).
+
+One behavioral note for portable use: if you run the bare exe instead of the
+installer, applying an update still runs the NSIS installer — the app
+transitions into the standard per-user install layout. For corporate laptops
+behind application whitelisting, updates are signed with the same key every
+time, so a hash rule would need re-approval per release while a
+publisher/path rule does not change.
+
 ## Packaging
+
 
 ### macOS (on this Mac)
 
@@ -142,6 +166,20 @@ plus the universal2 `cargo-xwin` binary from its [releases page](https://github.
 - The installer and executable are unsigned, so Windows SmartScreen will warn on first run ("More info" → "Run anyway"). Proper distribution signing needs an EV/standard code-signing certificate and is easiest added later in CI.
 - Installs per-user by default (no admin/UAC prompt).
 - This route is documented by Tauri as experimental; if installer behavior ever looks wrong on real Windows hardware, the fallback is GitHub Actions with `tauri-apps/tauri-action` on `windows-latest`.
+
+### Publishing a release (both platforms)
+
+`./scripts/release.sh` builds the signed Windows NSIS installer and macOS
+app/DMG, generates the `latest.json` update manifest, and creates (or updates,
+with `--clobber`) the matching GitHub release at
+`tbytez/teams-presence-manager`. To ship an update:
+
+1. bump `version` in `src-tauri/tauri.conf.json` **and** `src-tauri/Cargo.toml`
+2. commit and push
+3. run `./scripts/release.sh`
+
+Every running instance picks the update up within 4 hours. Requires the
+minisign key above plus `gh` authenticated with `repo` scope.
 
 ### Code signing the Windows installer
 

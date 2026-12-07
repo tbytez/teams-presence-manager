@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Teams Presence Manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.tarek.teamsprayerpresence",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -51,7 +51,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIyQzc5Q0FCMzE1ODA0QTIKUldTaUJGZ3hxNXpISWhvR2FlVkgvanJ1YngvMjNBOHU5OEc1N080RENrNW1zWk9XM0xySEtxemkK",
       "endpoints": [
-        "https://github.com/QuantumTarek/teams-presence-manager/releases/latest/download/latest.json"
+        "https://github.com/tbytez/teams-presence-manager/releases/latest/download/latest.json"
       ]
     }
   }
