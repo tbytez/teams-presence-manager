@@ -40,6 +40,10 @@ if [ -n "$MAC_TAR" ]; then
 fi
 [ -f "$DMG" ] && cp "$DMG" "$STAGING/Teams.Presence.Manager_${VERSION}_aarch64.dmg"
 
+# Portable exe: same binary the installer carries, runnable without installing.
+PORTABLE="src-tauri/target/x86_64-pc-windows-msvc/release/teams-presence-manager.exe"
+[ -f "$PORTABLE" ] && cp "$PORTABLE" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-portable.exe"
+
 echo "==> Generating latest.json"
 python3 - "$STAGING" "$VERSION" "$REPO" "$TAG" <<'PYEOF'
 import json, sys, os, datetime

@@ -51,7 +51,7 @@ Writes use `setPresence` (an application session), never `setUserPreferredPresen
 
 Download from [GitHub releases](https://github.com/tbytez/teams-presence-manager/releases/latest):
 
-- **Windows** — `…_x64-setup.exe` (per-user install, no admin) or the portable `teams-presence-manager.exe`
+- **Windows** — `…_x64-setup.exe` (per-user install, no admin) or the portable `…_x64-portable.exe` (no install — copy and run)
 - **macOS** — `…_aarch64.dmg`
 
 Binaries are unsigned: expect SmartScreen ("More info → Run anyway") on Windows and right-click → Open on macOS. Once running, updates install automatically.
