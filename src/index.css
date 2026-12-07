@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --radius: .45rem;
+    color-scheme: light;
+    /* semantic tokens — light */
+    --background: 240 10% 98%; --foreground: 240 10% 3.9%;
+    --card: 0 0% 100%; --card-foreground: 240 10% 3.9%;
+    --primary: 240 5.9% 10%; --primary-foreground: 0 0% 98%;
+    --secondary: 240 4.8% 95.9%; --secondary-foreground: 240 5.9% 10%;
+    --muted: 240 4.8% 95.9%; --muted-foreground: 240 3.8% 46.1%;
+    --accent: 240 4.8% 95.9%; --accent-foreground: 240 5.9% 10%;
+    --destructive: 0 72% 51%; --destructive-foreground: 0 0% 98%;
+    --border: 240 5.9% 90%; --input: 240 5.9% 90%; --ring: 240 5% 64.9%;
+    /* zinc scale remapped: dark surfaces become light, light text becomes dark */
+    --c-zinc-100: 24 24 27; --c-zinc-200: 39 39 42; --c-zinc-300: 63 63 70; --c-zinc-400: 82 82 91; --c-zinc-500: 113 113 122;
+    --c-zinc-600: 161 161 170; --c-zinc-700: 212 212 216; --c-zinc-800: 228 228 231; --c-zinc-900: 244 244 245; --c-zinc-950: 250 250 250;
+    /* accent scales shifted darker so they stay legible on light surfaces */
+    --c-emerald-100: 6 78 59; --c-emerald-200: 6 95 70; --c-emerald-300: 4 120 87; --c-emerald-400: 5 150 105; --c-emerald-500: 5 150 105;
+    --c-amber-100: 120 53 15; --c-amber-200: 146 64 14; --c-amber-300: 180 83 9; --c-amber-400: 217 119 6; --c-amber-500: 217 119 6;
+    --c-red-200: 153 27 27; --c-red-300: 185 28 28; --c-red-500: 220 38 38;
+    --c-sky-100: 12 74 110; --c-sky-300: 3 105 161; --c-sky-400: 2 132 199;
+    /* effects */
+    --shadow-glow-color: rgba(5,150,105,.16); --shadow-panel-color: rgba(15,23,42,.10);
+    --grid-line: rgba(9,9,11,.045);
+    --scrollbar-thumb: #d4d4d8; --scrollbar-surface: #fafafa;
+    --accent-bar: #059669; --timeline-grid: #e4e4e7; --calendar-hour-line: rgba(212,212,216,.55);
+  }
+  .dark {
+    color-scheme: dark;
+    --background: 240 10% 3.9%; --foreground: 0 0% 98%;
+    --card: 240 8% 6.5%; --card-foreground: 0 0% 98%;
+    --primary: 0 0% 98%; --primary-foreground: 240 5.9% 10%;
+    --secondary: 240 3.7% 15.9%; --secondary-foreground: 0 0% 98%;
+    --muted: 240 3.7% 15.9%; --muted-foreground: 240 5% 64.9%;
+    --accent: 240 3.7% 15.9%; --accent-foreground: 0 0% 98%;
+    --destructive: 0 62.8% 30.6%; --destructive-foreground: 0 0% 98%;
+    --border: 240 3.7% 15.9%; --input: 240 3.7% 15.9%; --ring: 240 4.9% 83.9%;
+    /* stock Tailwind palette values — the dark theme is unchanged */
+    --c-zinc-100: 244 244 245; --c-zinc-200: 228 228 231; --c-zinc-300: 212 212 216; --c-zinc-400: 161 161 170; --c-zinc-500: 113 113 122;
+    --c-zinc-600: 82 82 91; --c-zinc-700: 63 63 70; --c-zinc-800: 39 39 42; --c-zinc-900: 24 24 27; --c-zinc-950: 9 9 11;
+    --c-emerald-100: 209 250 229; --c-emerald-200: 167 243 208; --c-emerald-300: 110 231 183; --c-emerald-400: 52 211 153; --c-emerald-500: 16 185 129;
+    --c-amber-100: 254 243 199; --c-amber-200: 253 230 138; --c-amber-300: 252 211 77; --c-amber-400: 251 191 36; --c-amber-500: 245 158 11;
+    --c-red-200: 254 202 202; --c-red-300: 252 165 165; --c-red-500: 239 68 68;
+    --c-sky-100: 224 242 254; --c-sky-300: 125 211 252; --c-sky-400: 56 189 248;
+    --shadow-glow-color: rgba(16,185,129,.13); --shadow-panel-color: rgba(0,0,0,.34);
+    --grid-line: rgba(255,255,255,.025);
+    --scrollbar-thumb: #27272a; --scrollbar-surface: #09090b;
+    --accent-bar: #10b981; --timeline-grid: #18181b; --calendar-hour-line: rgba(39,39,42,.45);
+  }
+  * { @apply border-border; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-background text-foreground antialiased overflow-hidden; font-feature-settings: "cv02","cv03","cv04","cv11"; }
+  ::selection { background: rgba(16,185,129,.28); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 3px solid var(--scrollbar-surface); border-radius: 99px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+@layer components {
+  .console-grid { background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 32px 32px; }
+  .glass-line { background: linear-gradient(90deg, transparent, rgba(16,185,129,.52), transparent); }
+  .presence-orb { box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 0 34px currentColor; transition: color .35s ease, transform .35s ease; }
+  .heartbeat { animation: heartbeat 2.4s ease-in-out infinite; }
+  .save-pulse { animation: savepulse 1.8s ease-in-out infinite; }
+  .timeline-segment { transition: filter .2s ease, transform .2s ease; }
+  .timeline-segment:hover { filter: brightness(1.3); transform: translateY(-1px); }
+}
+
+@keyframes heartbeat { 0%,100% { opacity: .45; transform: scale(1); } 50% { opacity: 1; transform: scale(1.07); } }
+@keyframes savepulse { 0%,100% { box-shadow: 0 0 0 0 rgba(16,185,129,.25); } 50% { box-shadow: 0 0 0 5px rgba(16,185,129,0); } }

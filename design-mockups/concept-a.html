@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;font-size:13.5px;line-height:1.45;color:#e8edf7;-webkit-font-smoothing:antialiased}
+.window{background:linear-gradient(180deg,#171c29 0%,#121724 100%);border:1px solid #ffffff1f;border-radius:14px;overflow:hidden;box-shadow:0 24px 64px #00000059}
+.chrome{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #ffffff10;position:relative}
+.chrome i{width:11px;height:11px;border-radius:50%;display:block}
+.chrome i:nth-child(1){background:#ff5f57}.chrome i:nth-child(2){background:#febc2e}.chrome i:nth-child(3){background:#28c840}
+.chrome span{position:absolute;left:0;right:0;text-align:center;color:#8b95ad;font-size:12px;font-weight:600;pointer-events:none}
+.pad{padding:16px 18px 18px}
+/* topbar */
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px;letter-spacing:-.01em}
+.mark{width:28px;height:28px;border-radius:9px;background:linear-gradient(145deg,#f7d88b2e,#5f6df71f),#ffffff0f;border:1px solid #f7d88b40;display:grid;place-items:center;font-size:14px}
+.topright{display:flex;align-items:center;gap:10px}
+.acct{display:flex;align-items:center;gap:7px;color:#c3cbe0;font-size:12.5px;font-weight:600}
+.acct .dot{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 8px #34d399}
+.gear{width:28px;height:28px;border-radius:8px;border:1px solid #ffffff1a;background:#ffffff0d;display:grid;place-items:center;color:#98a5c7;cursor:pointer;transition:.15s}
+.gear:hover{background:#ffffff1a;color:#e8edf7;transform:rotate(30deg)}
+/* hero */
+.hero{display:flex;gap:18px;align-items:center;background:#ffffff08;border:1px solid #ffffff14;border-radius:14px;padding:16px 18px;margin-bottom:12px;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:0;background:radial-gradient(420px 120px at 12% 50%,#34d39914,transparent);pointer-events:none}
+.orbwrap{position:relative;width:84px;height:84px;flex:none}
+.orb{position:absolute;inset:10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#6ee7b7,#34d399 55%,#059669);box-shadow:0 0 24px #34d39980,inset 0 -6px 14px #00000038;transition:background .6s,box-shadow .6s}
+.ring{position:absolute;inset:0;border-radius:50%;border:2px solid #34d39955;animation:pulse 2.8s ease-out infinite}
+.ring.r2{animation-delay:1.4s}
+@keyframes pulse{0%{transform:scale(.72);opacity:.9}100%{transform:scale(1.18);opacity:0}}
+.heroinfo{flex:1;min-width:0}
+.status{font-size:24px;font-weight:850;letter-spacing:-.03em;margin-bottom:2px}
+.substatus{color:#98a5c7;font-size:12.5px;margin-bottom:10px}
+.nextchip{display:inline-flex;align-items:center;gap:8px;background:#fb718514;border:1px solid #fb718538;color:#fecdd3;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700}
+.nextchip .cd{font-variant-numeric:tabular-nums;font-weight:850;color:#fb7185}
+.heroactions{display:flex;flex-direction:column;gap:8px;flex:none}
+button{font:inherit;color:#eef4ff;cursor:pointer;background:#ffffff12;border:1px solid #ffffff1c;border-radius:10px;padding:8px 14px;font-weight:700;font-size:12.5px;transition:transform .12s,background .12s}
+button:hover{background:#ffffff1f;transform:translateY(-1px)}
+button.ghostry{background:transparent;border-color:#ffffff14;color:#c3cbe0}
+/* ribbon */
+.ribbon{background:#ffffff08;border:1px solid #ffffff14;border-radius:14px;padding:13px 16px 9px;margin-bottom:12px}
+.ribbonhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}
+.ribbonhead b{font-size:12.5px;font-weight:800}
+.ribbonhead span{color:#98a5c7;font-size:11.5px}
+.track{position:relative;height:26px;border-radius:7px;background:#ffffff0a;overflow:hidden}
+.seg{position:absolute;top:0;bottom:0}
+.seg.work{background:linear-gradient(180deg,#34d39938,#34d3991f);border-left:1px solid #34d39966}
+.seg.prayer{background:linear-gradient(180deg,#fb71854d,#fb71852b)}
+.seg.launch{background:linear-gradient(180deg,#818cf84d,#818cf82b)}
+.now{position:absolute;top:-3px;bottom:14px;width:2px;background:#f7d88b;box-shadow:0 0 8px #f7d88b;z-index:2}
+.now:after{content:"";position:absolute;top:-4px;left:-3px;width:8px;height:8px;border-radius:50%;background:#f7d88b}
+.hours{position:relative;height:14px;margin-top:5px}
+.hours span{position:absolute;transform:translateX(-50%);color:#69738e;font-size:10px;font-weight:600}
+.tlabels{display:flex;gap:14px;margin-top:8px;flex-wrap:wrap}
+.tl{display:flex;align-items:center;gap:5px;color:#98a5c7;font-size:10.5px;font-weight:600}
+.tl i{width:9px;height:9px;border-radius:3px;display:block}
+/* columns */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.panel{background:#ffffff08;border:1px solid #ffffff14;border-radius:14px;padding:13px 15px}
+.panel h3{font-size:12px;font-weight:850;letter-spacing:.06em;text-transform:uppercase;color:#98a5c7;margin-bottom:10px}
+.ev{display:flex;gap:10px;align-items:flex-start;padding:6.5px 0;border-bottom:1px solid #ffffff0a}
+.ev:last-child{border-bottom:0}
+.ev time{flex:none;width:44px;color:#f7d88b;font-weight:800;font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:1px}
+.ev .b{flex:1;min-width:0;font-size:12.5px;font-weight:650}
+.ev .b small{display:block;color:#98a5c7;font-weight:500;font-size:11px}
+.kind{flex:none;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;border-radius:5px;padding:2px 6px}
+.kind.p{color:#fecdd3;background:#fb71851f}.kind.f{color:#c7d2fe;background:#6366f11f}.kind.s{color:#a7f3d0;background:#10b9811f}
+.rule{display:flex;align-items:center;gap:10px;background:#ffffff09;border:1px solid #ffffff12;border-radius:11px;padding:9px 11px;margin-bottom:8px;transition:transform .15s,box-shadow .15s,border-color .15s;cursor:default}
+.rule:hover{transform:translateY(-1.5px);box-shadow:0 8px 20px #00000038;border-color:#ffffff24}
+.rule .n{flex:1;min-width:0;font-weight:750;font-size:12.5px}
+.rule .n small{display:block;color:#98a5c7;font-weight:500;font-size:11px;margin-top:1px}
+.newrule{border:1.5px dashed #ffffff22;background:transparent;color:#8b95ad;text-align:center;width:100%;font-weight:700}
+.newrule:hover{color:#c3cbe0;border-color:#ffffff3d}
+/* toggle */
+.tgl{position:relative;width:32px;height:19px;flex:none;cursor:pointer}
+.tgl input{display:none}
+.tgl .tr{position:absolute;inset:0;border-radius:99px;background:#ffffff1c;transition:background .25s cubic-bezier(.3,1.4,.5,1)}
+.tgl .kn{position:absolute;top:2.5px;left:2.5px;width:14px;height:14px;border-radius:50%;background:#8b95ad;transition:transform .25s cubic-bezier(.3,1.6,.5,1),background .2s}
+.tgl input:checked~.tr{background:#34d39933}
+.tgl input:checked~.kn{transform:translateX(13px);background:#34d399;box-shadow:0 0 8px #34d39966}
+/* prayer strip */
+.prayers{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.pr{background:#ffffff09;border:1px solid #ffffff10;border-radius:11px;padding:8px 4px 7px;text-align:center;transition:.15s;cursor:default}
+.pr:hover{border-color:#f7d88b55}
+.pr.off{opacity:.42}
+.pr .pn{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#98a5c7}
+.pr .pt{font-size:14px;font-weight:850;color:#f7d88b;font-variant-numeric:tabular-nums;margin:2px 0 1px}
+.pr .pd{font-size:9px;font-weight:700}
+.pr.on .pd{color:#fb7185}
+.pr.off .pd{color:#69738e}
+/* footer */
+.foot{display:flex;align-items:center;justify-content:space-between;color:#98a5c7;font-size:11.5px;margin-top:2px}
+.beat{display:flex;align-items:center;gap:7px;font-weight:650}
+.beat i{width:7px;height:7px;border-radius:50%;background:#34d399;position:relative}
+.beat i:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px solid #34d39966;animation:beat 4s ease-out infinite}
+@keyframes beat{0%,88%{transform:scale(.4);opacity:0}92%{transform:scale(.5);opacity:1}100%{transform:scale(1.4);opacity:0}}
+</style></head><body>
+<div class="window">
+  <div class="chrome"><i></i><i></i><i></i><span>Teams Prayer Presence</span></div>
+  <div class="pad">
+    <div class="topbar">
+      <div class="brand"><div class="mark">🌙</div>Teams Prayer Presence</div>
+      <div class="topright">
+        <div class="acct"><span class="dot"></span>tarek@company.com</div>
+        <div class="gear" title="Settings">⚙</div>
+      </div>
+    </div>
+
+    <div class="hero">
+      <div class="orbwrap"><div class="ring"></div><div class="ring r2"></div><div class="orb"></div></div>
+      <div class="heroinfo">
+        <div class="status">Available</div>
+        <div class="substatus">Shown in Teams · updated 12 seconds ago</div>
+        <div class="nextchip">☪ Do not disturb in <span class="cd" id="cd">23:41</span> — Dhuhr prayer</div>
+      </div>
+      <div class="heroactions">
+        <button>Pause 1 hour</button>
+        <button class="ghostry">Set status manually</button>
+      </div>
+    </div>
+
+    <div class="ribbon">
+      <div class="ribbonhead"><b>Today</b><span>Mon, Dec 7 · Africa/Cairo</span></div>
+      <div class="track">
+        <div class="seg work" style="left:37.5%;width:16.1%"></div>
+        <div class="seg prayer" style="left:48.96%;width:1.74%"></div>
+        <div class="seg work" style="left:50.7%;width:20.5%"></div>
+        <div class="seg prayer" style="left:61.5%;width:1.74%"></div>
+        <div class="now" style="left:48.2%"></div>
+      </div>
+      <div class="hours">
+        <span style="left:6.25%">3a</span><span style="left:18.75%">6a</span><span style="left:31.25%">9a</span><span style="left:43.75%">12p</span><span style="left:56.25%">3p</span><span style="left:68.75%">6p</span><span style="left:81.25%">9p</span><span style="left:93.75%">12a</span>
+      </div>
+      <div class="tlabels">
+        <div class="tl"><i style="background:#34d39955"></i>Work hours</div>
+        <div class="tl"><i style="background:#fb718577"></i>Prayer — do not disturb</div>
+        <div class="tl"><i style="background:#818cf877"></i>One-time events</div>
+        <div class="tl"><i style="background:#f7d88b"></i>Now</div>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="panel">
+        <h3>Upcoming today</h3>
+        <div class="ev"><time>11:46</time><div class="b">Dhuhr prayer<small>Do not disturb · 25 min · ends 12:11</small></div><span class="kind p">prayer</span></div>
+        <div class="ev"><time>14:37</time><div class="b">Asr prayer<small>Do not disturb · 25 min</small></div><span class="kind p">prayer</span></div>
+        <div class="ev"><time>16:55</time><div class="b">Maghrib prayer<small>Do not disturb · 25 min</small></div><span class="kind p">prayer</span></div>
+        <div class="ev"><time>17:00</time><div class="b">Work hours end<small>Presence cleared</small></div><span class="kind f">rule</span></div>
+      </div>
+      <div class="panel">
+        <h3>Rules</h3>
+        <div class="rule"><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label><div class="n">Work hours<small>Mon–Fri · 09:00 · 8h · Available</small></div><span style="color:#69738e;font-size:13px">›</span></div>
+        <div class="rule"><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label><div class="n">Product launch focus<small>One-time · Tue Dec 8, 14:00 · 2h · DND</small></div><span style="color:#69738e;font-size:13px">›</span></div>
+        <button class="newrule">+ New rule</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:12px">
+      <h3 style="display:flex;justify-content:space-between;align-items:center"><span>Prayer times — Egyptian method · Cairo</span><span style="color:#69738e;font-weight:600;text-transform:none;letter-spacing:0;cursor:pointer">adjust ›</span></h3>
+      <div class="prayers">
+        <div class="pr on"><div class="pn">Fajr</div><div class="pt">05:05</div><div class="pd">● DND 25m</div></div>
+        <div class="pr off"><div class="pn">Sunrise</div><div class="pt">06:37</div><div class="pd">off</div></div>
+        <div class="pr on"><div class="pn">Dhuhr</div><div class="pt">11:46</div><div class="pd">● DND 25m</div></div>
+        <div class="pr on"><div class="pn">Asr</div><div class="pt">14:37</div><div class="pd">● DND 25m</div></div>
+        <div class="pr on"><div class="pn">Maghrib</div><div class="pt">16:55</div><div class="pd">● DND 25m</div></div>
+        <div class="pr on"><div class="pn">Isha</div><div class="pt">18:17</div><div class="pd">● DND 30m</div></div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <div class="beat"><i></i>Scheduler on — next check in 38s</div>
+      <div>Manual override: none · <span style="color:#c3cbe0;cursor:pointer;text-decoration:underline dotted">pause automation</span></div>
+    </div>
+  </div>
+</div>
+<script>
+// live countdown demo
+let s=23*60+41;const el=document.getElementById('cd');
+setInterval(()=>{s=s>0?s-1:0;const m=String(Math.floor(s/60)).padStart(2,'0'),x=String(s%60).padStart(2,'0');el.textContent=m+':'+x},1000);
+</script>
+</body></html>

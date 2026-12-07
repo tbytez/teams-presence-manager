@@ -1,0 +1,52 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#262640"/>
+      <stop offset="0.55" stop-color="#151524"/>
+      <stop offset="1" stop-color="#0c0c15"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#34d399" stop-opacity="0.38"/>
+      <stop offset="0.55" stop-color="#34d399" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dot" cx="0.38" cy="0.32" r="0.95">
+      <stop offset="0" stop-color="#8df0c8"/>
+      <stop offset="0.5" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#0ea578"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.09"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- squircle base -->
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#sheen)"/>
+  <rect x="64.75" y="64.75" width="894.5" height="894.5" rx="207.25" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>
+
+  <!-- glow behind center -->
+  <circle cx="512" cy="512" r="330" fill="url(#glow)"/>
+
+  <!-- clock ring -->
+  <circle cx="512" cy="512" r="292" fill="none" stroke="#c7c9e0" stroke-opacity="0.16" stroke-width="24"/>
+
+  <!-- active-window arc on the ring: from 12 o'clock sweeping 100deg -->
+  <path d="M 512 220 A 292 292 0 0 1 794.1 436.4" fill="none" stroke="#34d399" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- cardinal ticks at 3, 6, 9 (12 is covered by the arc start) -->
+  <g fill="#c7c9e0" fill-opacity="0.42">
+    <rect x="786" y="501" width="52" height="22" rx="11"/>
+    <rect x="501" y="786" width="22" height="52" rx="11"/>
+    <rect x="186" y="501" width="52" height="22" rx="11"/>
+  </g>
+
+  <!-- pulse ring around the presence dot -->
+  <circle cx="512" cy="512" r="172" fill="none" stroke="#34d399" stroke-opacity="0.5" stroke-width="13"/>
+  <circle cx="512" cy="512" r="172" fill="none" stroke="#8df0c8" stroke-opacity="0.25" stroke-width="4"/>
+
+  <!-- presence dot -->
+  <circle cx="512" cy="512" r="118" fill="url(#dot)"/>
+  <ellipse cx="478" cy="462" rx="52" ry="34" fill="#ffffff" fill-opacity="0.28" transform="rotate(-24 478 462)"/>
+</svg>

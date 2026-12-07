@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;font-size:13px;line-height:1.4;color:#e8edf7;-webkit-font-smoothing:antialiased}
+.intro{color:#98a5c7;font-size:12px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{background:linear-gradient(180deg,#171c29,#121724);border:1px solid #ffffff1c;border-radius:14px;overflow:hidden}
+.tile .stage{min-height:104px;display:grid;place-items:center;padding:18px 14px;position:relative;background:#ffffff04}
+.tile .cap{padding:9px 13px 10px;border-top:1px solid #ffffff10}
+.tile .cap b{display:block;font-size:12px;font-weight:800;margin-bottom:2px}
+.tile .cap span{color:#98a5c7;font-size:11px;display:block}
+.tile .cap em{color:#8b96ff;font-style:normal;font-weight:650}
+button{font:inherit;cursor:pointer}
+/* 1 orb */
+.orbwrap{display:flex;align-items:center;gap:14px}
+.orb{width:46px;height:46px;border-radius:50%;transition:background .6s cubic-bezier(.4,0,.2,1),box-shadow .6s;position:relative}
+.orb:after{content:"";position:absolute;inset:-7px;border-radius:50%;border:2px solid transparent;animation:opulse 2.6s ease-out infinite;transition:border-color .6s}
+@keyframes opulse{0%{transform:scale(.8);opacity:.9}100%{transform:scale(1.25);opacity:0}}
+.orb.Available{background:radial-gradient(circle at 35% 30%,#6ee7b7,#34d399 55%,#059669);box-shadow:0 0 18px #34d39977}
+.orb.Available:after{border-color:#34d39955}
+.orb.Busy{background:radial-gradient(circle at 35% 30%,#fda4af,#fb7185 55%,#be123c);box-shadow:0 0 18px #fb718577}
+.orb.Busy:after{border-color:#fb718555}
+.orb.Away{background:radial-gradient(circle at 35% 30%,#fde68a,#fbbf24 55%,#b45309);box-shadow:0 0 18px #fbbf2477}
+.orb.Away:after{border-color:#fbbf2455}
+.orb.DND{background:radial-gradient(circle at 35% 30%,#c4b5fd,#8b5cf6 55%,#6d28d9);box-shadow:0 0 18px #8b5cf677}
+.orb.DND:after{border-color:#8b5cf655}
+.orblabel{font-weight:800;font-size:15px;transition:opacity .18s}
+.orbsub{color:#98a5c7;font-size:11px}
+/* 2 save morph */
+.savebtn{color:#fff;background:linear-gradient(135deg,#5f6df7,#4764e6);border:1px solid #8b96ff99;border-radius:10px;padding:9px 22px;font-weight:750;font-size:13px;min-width:128px;transition:background .3s,border-color .3s,transform .1s;position:relative}
+.savebtn:active{transform:scale(.97)}
+.savebtn.saving{pointer-events:none;opacity:.85}
+.savebtn.done{background:linear-gradient(135deg,#10b981,#059669);border-color:#34d39988}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes rot{to{transform:rotate(360deg)}}
+/* 3 toggle */
+.tgl{position:relative;width:46px;height:27px;cursor:pointer;display:inline-block}
+.tgl input{display:none}
+.tgl .tr{position:absolute;inset:0;border-radius:99px;background:#ffffff1c;transition:background .3s}
+.tgl .kn{position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;background:#8b95ad;transition:transform .38s cubic-bezier(.34,1.8,.44,1),background .25s}
+.tgl input:checked~.tr{background:#34d39938}
+.tgl input:checked~.kn{transform:translateX(19px);background:#34d399;box-shadow:0 0 10px #34d39966}
+/* 4 copy code */
+.codechip{display:flex;align-items:center;gap:10px;background:#0000003d;border:1px solid #f7d88b38;border-radius:11px;padding:10px 16px;cursor:pointer;transition:border-color .2s,transform .1s}
+.codechip:hover{border-color:#f7d88b77}
+.codechip:active{transform:scale(.98)}
+.codechip .code{color:#ffe9aa;letter-spacing:.14em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;font-weight:850}
+.codechip .ci{color:#98a5c7;font-size:11px;font-weight:700;min-width:46px;text-align:left}
+.codechip.copied{border-color:#34d39988}
+.codechip.copied .ci{color:#34d399}
+/* 5 toast */
+.toastzone{width:100%;height:100%;position:relative;overflow:hidden;border-radius:8px}
+.demobtn{color:#eef4ff;background:#ffffff12;border:1px solid #ffffff1c;border-radius:9px;padding:7px 15px;font-weight:700;font-size:12px}
+.demobtn:hover{background:#ffffff1f}
+.toast{position:absolute;left:50%;bottom:8px;transform:translate(-50%,180%);background:#141b2bf8;border:1px solid #ffffff2a;border-radius:11px;padding:9px 14px;display:flex;align-items:center;gap:12px;font-size:12px;font-weight:650;white-space:nowrap;transition:transform .38s cubic-bezier(.3,1.3,.4,1);box-shadow:0 12px 32px #00000066;overflow:hidden}
+.toast.show{transform:translate(-50%,0)}
+.toast .undo{color:#8b96ff;font-weight:800;cursor:pointer}
+.toast .bar{position:absolute;left:0;bottom:0;height:2px;background:#fbbf24;width:100%;transform-origin:left}
+.toast.show .bar{animation:shrink 4s linear forwards}
+@keyframes shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+/* 6 dirty autosave */
+.fieldwrap{width:100%;max-width:250px}
+.fieldwrap label{display:block;color:#98a5c7;font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.frow{position:relative}
+.frow input{font:inherit;width:100%;color:#edf3ff;background:#080c16ad;border:1px solid #ffffff1c;border-radius:9px;padding:8px 30px 8px 10px;outline:none;font-size:13px;transition:border-color .2s,box-shadow .2s}
+.frow input:focus{border-color:#7f8dff;box-shadow:0 0 0 3px #5f6df72e}
+.find{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:16px;height:16px;display:grid;place-items:center}
+.find .d{width:7px;height:7px;border-radius:50%;background:#fbbf24;box-shadow:0 0 6px #fbbf24;opacity:0;transition:opacity .2s}
+.find .mini{width:11px;height:11px;border:1.5px solid #ffffff44;border-top-color:#8b96ff;border-radius:50%;animation:rot .6s linear infinite;display:none}
+.find .ok{color:#34d399;font-size:12px;font-weight:900;display:none;animation:pop .3s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.fmsg{color:#69738e;font-size:10.5px;margin-top:5px;height:13px;transition:color .3s}
+/* 7 countdown */
+.cdchip{display:inline-flex;align-items:center;gap:9px;background:#fb718514;border:1px solid #fb718538;border-radius:999px;padding:8px 16px}
+.cdchip .lbl{color:#fecdd3;font-size:12px;font-weight:700}
+.cdchip .num{color:#fb7185;font-weight:850;font-size:15px;font-variant-numeric:tabular-nums}
+.cdchip .num.tick{animation:tick .35s}
+@keyframes tick{0%{opacity:.55}100%{opacity:1}}
+/* 8 shake */
+.shakecard{background:#ffffff08;border:1px solid #ffffff14;border-radius:11px;padding:12px 16px;text-align:center;transition:border-color .3s}
+.shakecard.err{border-color:#fb718566;animation:shake .45s cubic-bezier(.36,.07,.19,.97)}
+@keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-3px)}40%,60%{transform:translateX(3px)}}
+.shakecard .e{color:#fecdd3;font-size:11px;font-weight:650;margin-top:7px;height:0;overflow:hidden;transition:height .25s}
+.shakecard.err .e{height:15px}
+.signinb{margin-top:2px;color:#fff;background:linear-gradient(135deg,#5f6df7,#4764e6);border:1px solid #8b96ff99;border-radius:9px;padding:6px 16px;font-weight:750;font-size:12px}
+/* 9 skeleton */
+.skel{width:100%;max-width:260px}
+.skline{height:11px;border-radius:6px;background:linear-gradient(90deg,#ffffff0c 25%,#ffffff1f 50%,#ffffff0c 75%);background-size:200% 100%;animation:shimmer 1.3s linear infinite;margin-bottom:8px}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.skreal{display:none}
+.skel.loaded .skline{display:none}
+.skel.loaded .skreal{display:block;animation:resolve .4s cubic-bezier(.3,1.2,.4,1)}
+@keyframes resolve{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.skreal{display:none;align-items:center;gap:9px}
+.skreal i{width:11px;height:11px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px #34d39922}
+.skreal b{font-size:14px}
+.skreal small{color:#98a5c7;display:block;font-size:10.5px}
+.replay{position:absolute;top:8px;right:9px;color:#69738e;font-size:10px;font-weight:700;cursor:pointer;border:1px solid #ffffff1a;border-radius:6px;padding:2px 8px;background:transparent}
+.replay:hover{color:#c3cbe0}
+/* 10 heartbeat + expand */
+.hb{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:650;color:#c3cbe0}
+.hb i{width:8px;height:8px;border-radius:50%;background:#34d399;position:relative}
+.hb i:after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1.5px solid #34d39966;animation:beat 4s ease-out infinite}
+@keyframes beat{0%,86%{transform:scale(.4);opacity:0}90%{transform:scale(.55);opacity:1}100%{transform:scale(1.5);opacity:0}}
+/* 11 lift */
+.liftcard{width:100%;max-width:240px;background:#ffffff09;border:1px solid #ffffff14;border-radius:11px;padding:11px 13px;transition:transform .18s cubic-bezier(.3,1.2,.4,1),box-shadow .18s,border-color .18s;cursor:default}
+.liftcard:hover{transform:translateY(-3px);box-shadow:0 12px 28px #00000045;border-color:#ffffff30}
+.liftcard b{font-size:12.5px;display:block}
+.liftcard small{color:#98a5c7;font-size:11px}
+/* 12 expand */
+.xpand{width:100%;max-width:250px;border:1px solid #ffffff14;border-radius:10px;overflow:hidden;background:#ffffff06}
+.xpand .xh{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;cursor:pointer;font-weight:750;font-size:12.5px;user-select:none}
+.xh .ch{color:#69738e;transition:transform .3s cubic-bezier(.3,1.2,.4,1);display:inline-block}
+.xpand.open .ch{transform:rotate(90deg)}
+.xbody{max-height:0;overflow:hidden;transition:max-height .38s cubic-bezier(.4,0,.2,1)}
+.xpand.open .xbody{max-height:120px}
+.xbody .xi{padding:4px 12px 10px;color:#98a5c7;font-size:11.5px}
+.xbody .xi div{padding:3px 0;border-top:1px solid #ffffff0a}
+</style></head><body>
+<div class="intro">Every demo below is live — click, type, and hover. Each caption names the trigger, the feedback, and why it earns its place.</div>
+<div class="grid">
+
+<div class="tile"><div class="stage">
+  <div class="orbwrap"><div class="orb Available" id="orb"></div><div><div class="orblabel" id="orblabel">Available</div><div class="orbsub">click to cycle states</div></div></div>
+</div><div class="cap"><b>Presence state crossfade</b><span><em>Trigger:</em> Teams presence changes. <em>Feedback:</em> color crossfades over 600 ms with a brief glow — never a hard cut. State changes feel alive, not like a refresh glitch.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <button class="savebtn" id="savebtn">Save settings</button>
+</div><div class="cap"><b>Save button morph</b><span><em>Trigger:</em> save click. <em>Feedback:</em> label → spinner → green ✓ for 1.6 s → back. Confirms persistence exactly where the user acted; no hunting for a toast.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label>
+</div><div class="cap"><b>Spring toggle</b><span><em>Trigger:</em> rule/prayer enable. <em>Feedback:</em> knob overshoots slightly (cubic-bezier .34,1.8) and glows when on. Toggles sit directly on rules — no edit-form round trip for the most common action.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <div class="codechip" id="codechip"><span class="code">F8KD-2QPV</span><span class="ci" id="ci">tap to copy</span></div>
+</div><div class="cap"><b>Device-code copy</b><span><em>Trigger:</em> tap the code during sign-in. <em>Feedback:</em> border flashes green, label morphs to ✓ copied. The device flow lives or dies on this one action — it should be one tap, not select-and-copy.</span></div></div>
+
+<div class="tile"><div class="stage"><div class="toastzone">
+  <button class="demobtn" id="pausebtn">Pause automation</button>
+  <div class="toast" id="toast"><span>Automation paused for 1 hour</span><span class="undo" id="undo">Undo</span><span class="bar"></span></div>
+</div></div><div class="cap"><b>Undo toast with fuse</b><span><em>Trigger:</em> pause / delete / clear actions. <em>Feedback:</em> toast springs up, amber bar drains over 4 s — undo window is visible, not guessed. Destructive actions become reversible by default.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <div class="fieldwrap"><label>Duration (type here)</label><div class="frow"><input id="finput" value="8 hours"><div class="find"><span class="d" id="fd"></span><span class="mini" id="fs"></span><span class="ok" id="fo">✓</span></div></div><div class="fmsg" id="fmsg">autosaves as you type</div></div>
+</div><div class="cap"><b>Dirty dot + autosave debounce</b><span><em>Trigger:</em> any field edit. <em>Feedback:</em> amber dot instantly → spinner after 800 ms idle → green ✓ pops. Kills the global save button and the "did it save?" anxiety in one move.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <div class="cdchip"><span class="lbl">☪ Do not disturb in</span><span class="num" id="cdnum">23:41</span></div>
+</div><div class="cap"><b>Live countdown</b><span><em>Trigger:</em> always on. <em>Feedback:</em> ticks every second, tabular numerals so the width never jitters. A ticking clock is proof the scheduler is alive — trust through motion.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <div class="shakecard" id="shakecard"><div style="font-size:12px;color:#98a5c7;margin-bottom:7px">Device sign-in expired</div><button class="signinb" id="signinb">Sign in with device code</button><div class="e">Code expired — request a new one and try again.</div></div>
+</div><div class="cap"><b>Error shake + inline message</b><span><em>Trigger:</em> failed sign-in or Graph error. <em>Feedback:</em> card shakes once (450 ms), error expands inline in place — never a detached toast for errors that block the user. Click the button.</span></div></div>
+
+<div class="tile"><div class="stage">
+  <button class="replay" id="replay">replay</button>
+  <div class="skel" id="skel"><div class="skline" style="width:55%"></div><div class="skline" style="width:80%"></div><div class="skline" style="width:40%"></div><div class="skreal"><i></i><div><b>Available</b><small>shown in Teams · updated just now</small></div></div></div>
+</div><div class="cap"><b>Skeleton resolve</b><span><em>Trigger:</em> app launch / presence refresh. <em>Feedback:</em> shimmer placeholder shaped like the real content, then content rises 5 px into place. No "Not loaded" dead text, no layout jump.</span></div></div>
+
+<div class="tile"><div class="stage" style="grid-template-rows:auto auto;gap:14px">
+  <div class="hb"><i></i>Scheduler on — next check in <b id="hbn" style="color:#e8edf7;font-variant-numeric:tabular-nums">38</b>s</div>
+  <div class="xpand" id="xpand"><div class="xh">Calculation settings<span class="ch">›</span></div><div class="xbody"><div class="xi"><div>Method — Egyptian (Fajr 19.5°, Isha 17.5°)</div><div>Location — Cairo, EG</div><div>Asr shadow factor — 1</div></div></div></div>
+</div><div class="cap"><b>Heartbeat + smooth disclosure</b><span><em>Trigger:</em> each scheduler tick fires one ripple on the dot — silent proof of life. <em>Disclosure:</em> chevron rotates as height eases open; advanced power stays one click away but never shouts.</span></div></div>
+
+</div>
+<script>
+// 1 orb cycle
+const states=['Available','Busy','Away','DND'],labels={Available:'Available',Busy:'Busy — in a call',Away:'Away',DND:'Do not disturb'};let si=0;
+const orb=document.getElementById('orb'),ol=document.getElementById('orblabel');
+orb.parentElement.addEventListener('click',()=>{si=(si+1)%states.length;ol.style.opacity=0;setTimeout(()=>{orb.className='orb '+states[si];ol.textContent=labels[states[si]];ol.style.opacity=1},180)});
+// 2 save morph
+const sb=document.getElementById('savebtn');
+sb.addEventListener('click',()=>{if(sb.classList.contains('saving'))return;sb.classList.add('saving');sb.innerHTML='<span class="spin"></span>Saving';setTimeout(()=>{sb.classList.add('done');sb.textContent='✓ Saved';setTimeout(()=>{sb.classList.remove('saving','done');sb.textContent='Save settings'},1600)},900)});
+// 4 copy
+const cc=document.getElementById('codechip'),ci=document.getElementById('ci');
+cc.addEventListener('click',()=>{try{navigator.clipboard.writeText('F8KD-2QPV')}catch(e){}cc.classList.add('copied');ci.textContent='✓ copied';setTimeout(()=>{cc.classList.remove('copied');ci.textContent='tap to copy'},1800)});
+// 5 toast
+const pb=document.getElementById('pausebtn'),tst=document.getElementById('toast');let tmo;
+function showToast(){tst.classList.remove('show');void tst.offsetWidth;tst.classList.add('show');clearTimeout(tmo);tmo=setTimeout(()=>tst.classList.remove('show'),4000)}
+pb.addEventListener('click',showToast);
+document.getElementById('undo').addEventListener('click',()=>{tst.classList.remove('show');clearTimeout(tmo)});
+// 6 autosave
+const fi=document.getElementById('finput'),fd=document.getElementById('fd'),fs=document.getElementById('fs'),fo=document.getElementById('ok')||document.getElementById('fo'),fm=document.getElementById('fmsg');let dt;
+fi.addEventListener('input',()=>{fd.style.opacity=1;fs.style.display='none';fo.style.display='none';fm.textContent='editing…';fm.style.color='#fbbf24';clearTimeout(dt);dt=setTimeout(()=>{fd.style.opacity=0;fs.style.display='block';fm.textContent='saving…';fm.style.color='#98a5c7';setTimeout(()=>{fs.style.display='none';fo.style.display='block';fm.textContent='saved';fm.style.color='#34d399';setTimeout(()=>{fo.style.display='none';fm.textContent='autosaves as you type';fm.style.color=''},1500)},700)},800)});
+// 7 countdown
+let cd=23*60+41;const cn=document.getElementById('cdnum');
+setInterval(()=>{cd=cd>0?cd-1:0;const m=String(Math.floor(cd/60)).padStart(2,'0'),s=String(cd%60).padStart(2,'0');cn.textContent=m+':'+s;cn.classList.remove('tick');void cn.offsetWidth;cn.classList.add('tick')},1000);
+// 8 shake
+const sc=document.getElementById('shakecard');
+document.getElementById('signinb').addEventListener('click',()=>{sc.classList.remove('err');void sc.offsetWidth;sc.classList.add('err')});
+// 9 skeleton
+const sk=document.getElementById('skel');
+function load(){sk.classList.remove('loaded');setTimeout(()=>sk.classList.add('loaded'),1600)}
+document.getElementById('replay').addEventListener('click',load);load();
+// 10 heartbeat counter
+let hb=38;const hn=document.getElementById('hbn');
+setInterval(()=>{hb=hb>1?hb-1:38;hn.textContent=hb},1000);
+// 12 expand
+document.querySelector('#xpand .xh').addEventListener('click',()=>document.getElementById('xpand').classList.toggle('open'));
+</script>
+</body></html>

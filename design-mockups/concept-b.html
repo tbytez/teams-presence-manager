@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;font-size:13.5px;line-height:1.45;color:#e8edf7;-webkit-font-smoothing:antialiased}
+.window{background:linear-gradient(180deg,#171c29 0%,#121724 100%);border:1px solid #ffffff1f;border-radius:14px;overflow:hidden;box-shadow:0 24px 64px #00000059}
+.chrome{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #ffffff10;position:relative}
+.chrome i{width:11px;height:11px;border-radius:50%;display:block}
+.chrome i:nth-child(1){background:#ff5f57}.chrome i:nth-child(2){background:#febc2e}.chrome i:nth-child(3){background:#28c840}
+.chrome span{position:absolute;left:0;right:0;text-align:center;color:#8b95ad;font-size:12px;font-weight:600;pointer-events:none}
+.pad{padding:14px 18px 16px}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px}
+.mark{width:28px;height:28px;border-radius:9px;background:linear-gradient(145deg,#f7d88b2e,#5f6df71f),#ffffff0f;border:1px solid #f7d88b40;display:grid;place-items:center;font-size:14px}
+.saved{display:flex;align-items:center;gap:6px;color:#a7f3d0;font-size:11.5px;font-weight:700}
+.saved .ck{width:16px;height:16px;border-radius:50%;background:#10b98126;border:1px solid #34d39955;display:grid;place-items:center;font-size:10px;color:#34d399}
+/* connected slim banner */
+.conn{display:flex;align-items:center;gap:9px;background:#10b9810f;border:1px solid #34d3992e;border-radius:11px;padding:8px 13px;margin-bottom:12px;font-size:12.5px}
+.conn .dot{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 8px #34d399}
+.conn b{font-weight:750}
+.conn span{color:#98a5c7}
+.conn a{margin-left:auto;color:#c3cbe0;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:none}
+/* condensed status strip */
+.strip{display:flex;align-items:center;gap:12px;background:#ffffff08;border:1px solid #ffffff14;border-radius:11px;padding:10px 14px;margin-bottom:14px;flex-wrap:wrap}
+.pchip{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14.5px}
+.pchip i{width:12px;height:12px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px #34d39922,0 0 14px #34d39966}
+.strip .nx{color:#98a5c7;font-size:12px}
+.strip .nx b{color:#fecdd3;font-variant-numeric:tabular-nums}
+.strip button{margin-left:auto;font:inherit;font-size:11.5px;font-weight:700;color:#eef4ff;background:#ffffff12;border:1px solid #ffffff1c;border-radius:8px;padding:5px 11px;cursor:pointer}
+/* section heads */
+.sec{margin-bottom:14px}
+.sechead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.sechead h3{font-size:12px;font-weight:850;letter-spacing:.06em;text-transform:uppercase;color:#98a5c7}
+.sechead .act{color:#8b96ff;font-size:11.5px;font-weight:700;cursor:pointer}
+/* today mini */
+.today{display:flex;gap:8px;overflow:hidden}
+.td{flex:1;background:#ffffff08;border:1px solid #ffffff12;border-radius:10px;padding:8px 10px;position:relative}
+.td.now{border-color:#f7d88b66;background:#f7d88b0d}
+.td time{display:block;color:#f7d88b;font-weight:800;font-size:11.5px;font-variant-numeric:tabular-nums}
+.td b{display:block;font-size:12px;font-weight:700;margin:1px 0}
+.td small{color:#98a5c7;font-size:10.5px}
+.td .nowtag{position:absolute;top:7px;right:8px;font-size:8.5px;font-weight:850;color:#f7d88b;text-transform:uppercase;letter-spacing:.06em}
+/* rules inline */
+.rule{border:1px solid #ffffff14;background:#ffffff08;border-radius:12px;margin-bottom:8px;overflow:hidden}
+.rhead{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;transition:background .15s}
+.rhead:hover{background:#ffffff06}
+.rhead .n{flex:1;font-weight:750;font-size:12.5px}
+.rhead .n small{display:block;color:#98a5c7;font-weight:500;font-size:11px}
+.chev{color:#69738e;transition:transform .25s;font-size:12px}
+.rule.open .chev{transform:rotate(90deg)}
+.tgl{position:relative;width:32px;height:19px;flex:none;cursor:pointer}
+.tgl input{display:none}
+.tgl .tr{position:absolute;inset:0;border-radius:99px;background:#ffffff1c;transition:background .25s}
+.tgl .kn{position:absolute;top:2.5px;left:2.5px;width:14px;height:14px;border-radius:50%;background:#8b95ad;transition:transform .25s cubic-bezier(.3,1.6,.5,1),background .2s}
+.tgl input:checked~.tr{background:#34d39933}
+.tgl input:checked~.kn{transform:translateX(13px);background:#34d399}
+.rbody{border-top:1px solid #ffffff10;padding:11px 12px;display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.rbody label{display:flex;flex-direction:column;gap:4px;color:#98a5c7;font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:.05em}
+.rbody input,.rbody select{font:inherit;color:#edf3ff;background:#080c16ad;border:1px solid #ffffff1c;border-radius:8px;padding:6px 8px;font-size:12.5px;outline:none;width:100%}
+.rbody input:focus{border-color:#7f8dff;box-shadow:0 0 0 3px #5f6df72e}
+.days{display:flex;gap:5px;grid-column:span 2}
+.day{width:32px;height:26px;border-radius:7px;border:1px solid #ffffff1c;background:#ffffff08;color:#98a5c7;font-size:10.5px;font-weight:800;display:grid;place-items:center;cursor:pointer;transition:.15s}
+.day.on{background:#5f6df733;border-color:#8b96ff99;color:#c7d2fe}
+.dirty{position:relative}
+.dirty:after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:#fbbf24;box-shadow:0 0 6px #fbbf24;animation:fadein .3s}
+@keyframes fadein{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+/* prayer rows */
+.prow{display:grid;grid-template-columns:86px 64px 1fr 96px 34px;align-items:center;gap:9px;padding:6.5px 4px;border-bottom:1px solid #ffffff08;border-radius:8px;transition:background .15s}
+.prow:hover{background:#ffffff05}
+.prow:last-child{border-bottom:0}
+.prow .pn{font-weight:800;font-size:12.5px}
+.prow time{color:#f7d88b;font-weight:800;font-size:12.5px;font-variant-numeric:tabular-nums}
+.stepper{display:flex;align-items:center;gap:0;border:1px solid #ffffff1a;border-radius:8px;overflow:hidden;width:fit-content}
+.stepper button{border:0;background:#ffffff0c;color:#c3cbe0;width:22px;height:22px;font-size:13px;cursor:pointer}
+.stepper span{min-width:44px;text-align:center;font-size:11.5px;font-weight:700;color:#c3cbe0}
+.pchip2{font-size:10px;font-weight:800;color:#fecdd3;background:#fb71851a;border:1px solid #fb718533;border-radius:6px;padding:3px 7px;text-align:center}
+.calc{display:flex;align-items:center;justify-content:space-between;background:#ffffff06;border:1px solid #ffffff10;border-radius:9px;padding:7px 11px;margin-bottom:8px;font-size:11.5px;color:#98a5c7}
+.calc b{color:#c3cbe0;font-weight:700}
+.calc span{color:#8b96ff;font-weight:700;cursor:pointer}
+/* advanced disclosure */
+.adv{border:1px solid #ffffff12;border-radius:11px;background:#ffffff05}
+.adv summary{padding:9px 13px;font-size:12px;font-weight:750;color:#c3cbe0;cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.adv summary:before{content:"›";color:#69738e;transition:transform .25s;display:inline-block}
+.adv[open] summary:before{transform:rotate(90deg)}
+.adv .body{padding:2px 13px 11px;color:#98a5c7;font-size:12px}
+.adv .row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #ffffff08}
+.adv .row:last-child{border:0}
+.adv .row b{color:#c3cbe0;font-weight:650}
+</style></head><body>
+<div class="window">
+  <div class="chrome"><i></i><i></i><i></i><span>Teams Prayer Presence</span></div>
+  <div class="pad">
+    <div class="topbar">
+      <div class="brand"><div class="mark">🌙</div>Teams Prayer Presence</div>
+      <div class="saved"><span class="ck">✓</span>All changes saved</div>
+    </div>
+
+    <div class="conn"><span class="dot"></span><b>tarek@company.com</b><span>· connected · token renews automatically</span><a>Disconnect</a></div>
+
+    <div class="strip">
+      <div class="pchip"><i></i>Available</div>
+      <div class="nx">next: <b>Do not disturb 11:46</b> (in 23 min) — Dhuhr prayer</div>
+      <button>Pause 1h</button>
+    </div>
+
+    <div class="sec">
+      <div class="sechead"><h3>Today</h3><span class="act">full week ›</span></div>
+      <div class="today">
+        <div class="td"><time>09:00</time><b>Work hours</b><small>Available · 8h</small></div>
+        <div class="td now"><time>11:46</time><b>Dhuhr</b><small>DND · 25m</small><span class="nowtag">next</span></div>
+        <div class="td"><time>14:37</time><b>Asr</b><small>DND · 25m</small></div>
+        <div class="td"><time>16:55</time><b>Maghrib</b><small>DND · 25m</small></div>
+        <div class="td"><time>17:00</time><b>Day ends</b><small>cleared</small></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sechead"><h3>Rules</h3><span class="act">+ add rule</span></div>
+      <div class="rule open">
+        <div class="rhead"><label class="tgl" onclick="event.stopPropagation()"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label><div class="n">Work hours<small>Mon–Fri · 09:00 · 8h · Available</small></div><span class="chev">›</span></div>
+        <div class="rbody">
+          <label>Start time<input type="text" value="09:00"></label>
+          <label>Duration<input type="text" value="8 hours" class="dirty"></label>
+          <div class="days"><span class="day on">M</span><span class="day on">T</span><span class="day on">W</span><span class="day on">T</span><span class="day on">F</span><span class="day">S</span><span class="day">S</span><span style="align-self:center;color:#69738e;font-size:10.5px;margin-left:5px">or pick a one-time date ›</span></div>
+        </div>
+      </div>
+      <div class="rule">
+        <div class="rhead"><label class="tgl" onclick="event.stopPropagation()"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label><div class="n">Product launch focus<small>One-time · Tue Dec 8, 14:00 · 2h · DND</small></div><span class="chev">›</span></div>
+      </div>
+      <div class="rule" style="opacity:.5">
+        <div class="rhead"><label class="tgl" onclick="event.stopPropagation()"><input type="checkbox"><span class="tr"></span><span class="kn"></span></label><div class="n">Friday deep work<small>Fri · 13:00 · 2h · DND</small></div><span class="chev">›</span></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sechead"><h3>Prayer times</h3><span class="act">pause all ›</span></div>
+      <div class="calc"><div><b>Egyptian method</b> · Cairo, EG · Fajr 19.5° · Isha 17.5°</div><span>calculation settings ›</span></div>
+      <div class="prow"><span class="pn">Fajr</span><time>05:05</time><div class="stepper"><button>−</button><span>25 min</span><button>+</button></div><span class="pchip2">Do not disturb</span><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label></div>
+      <div class="prow"><span class="pn">Dhuhr</span><time>11:46</time><div class="stepper"><button>−</button><span>25 min</span><button>+</button></div><span class="pchip2">Do not disturb</span><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label></div>
+      <div class="prow"><span class="pn">Asr</span><time>14:37</time><div class="stepper"><button>−</button><span>25 min</span><button>+</button></div><span class="pchip2">Do not disturb</span><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label></div>
+      <div class="prow"><span class="pn">Maghrib</span><time>16:55</time><div class="stepper"><button>−</button><span>25 min</span><button>+</button></div><span class="pchip2">Do not disturb</span><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label></div>
+      <div class="prow"><span class="pn">Isha</span><time>18:17</time><div class="stepper"><button>−</button><span>30 min</span><button>+</button></div><span class="pchip2">Do not disturb</span><label class="tgl"><input type="checkbox" checked><span class="tr"></span><span class="kn"></span></label></div>
+    </div>
+
+    <details class="adv">
+      <summary>Advanced — scheduler, fallback, launch at login</summary>
+      <div class="body">
+        <div class="row"><span>Refresh presence every</span><b>240 s</b></div>
+        <div class="row"><span>Outside scheduled windows</span><b>Clear presence</b></div>
+        <div class="row"><span>Launch at login</span><b>Off</b></div>
+        <div class="row"><span>Time zone</span><b>Africa/Cairo</b></div>
+      </div>
+    </details>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.rhead').forEach(h=>h.addEventListener('click',()=>h.parentElement.classList.toggle('open')));
+document.querySelectorAll('.day').forEach(d=>d.addEventListener('click',()=>d.classList.toggle('on')));
+</script>
+</body></html>

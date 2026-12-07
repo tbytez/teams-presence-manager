@@ -1,0 +1,50 @@
+[package]
+name = "teams-presence-manager"
+version = "0.1.0"
+description = "Microsoft Teams presence manager and scheduler"
+authors = ["Tarek"]
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "teams_presence_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time", "sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls", "gzip"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+keyring = { version = "3", features = ["apple-native", "linux-native", "windows-native"] }
+base64 = "0.23"
+uuid = { version = "1", features = ["v4"] }
+dirs = "7"
+iana-time-zone = "0.1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-notification = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
