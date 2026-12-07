@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { AppSettings, Dashboard, DayPreview, WindowInfo } from "./types";
@@ -55,8 +56,10 @@ export async function apiInvoke<T>(command:string,args?:Record<string,unknown>):
   if(command==="resume_automation") { demoDashboard.scheduler.pausedUntil=null; return {paused:false} as T; }
   if(command==="get_schedule_preview") return demoPreview() as T;
   if(command==="apply_presence_now") return {applied:true,until:iso(1800000)} as T;
+  if(command==="check_updates") return {status:"up-to-date",version:null,message:null} as T;
   return null as T;
 }
+export async function getAppVersion():Promise<string> { if(inTauri) return getVersion(); return "dev"; }
 export function listenEvent<T>(event:string,handler:(event:{payload:T})=>void):Promise<()=>void> {
   if(inTauri) return listen<T>(event,handler);
   void event; void handler;

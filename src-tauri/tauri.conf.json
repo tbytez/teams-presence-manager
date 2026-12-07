@@ -25,8 +25,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "publisher": "Tarek",
-    "copyright": "Copyright © 2026 Tarek",
+    "copyright": "Copyright \u00a9 2026 Tarek",
     "category": "Utility",
     "shortDescription": "Teams presence automation",
     "longDescription": "Automates Microsoft Teams presence around your schedule with recurring fixed windows, prayer-time automation, system-tray quick actions, and pause/resume controls.",
@@ -45,5 +46,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIyQzc5Q0FCMzE1ODA0QTIKUldTaUJGZ3hxNXpISWhvR2FlVkgvanJ1YngvMjNBOHU5OEc1N080RENrNW1zWk9XM0xySEtxemkK",
+      "endpoints": [
+        "https://github.com/QuantumTarek/teams-presence-manager/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

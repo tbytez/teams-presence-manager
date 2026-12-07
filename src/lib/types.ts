@@ -13,3 +13,5 @@ export interface DayPreview { date:string; windows:WindowInfo[] }
 export interface PrayerTimeInfo { prayer:string; displayName:string; time:string; localTime:string; enabled:boolean; offsetMinutes:number; durationMinutes:number }
 export interface Dashboard { auth:AuthState; scheduler:SchedulerSnapshot; presence:Nullable<PresenceInfo>; profile:Nullable<GraphUser>; presenceError:Nullable<string>; prayerTimesToday:PrayerTimeInfo[]; prayerError:Nullable<string> }
 export interface DeviceLoginFinished { success:boolean; error:Nullable<string> }
+
+export interface UpdateCheckResult{status:"up-to-date"|"downloading"|"installed"|"error";version:string|null;message:string|null}

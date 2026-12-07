@@ -7,6 +7,7 @@ mod settings;
 mod state;
 mod storage;
 mod tray;
+mod updater;
 
 use chrono::{NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -446,6 +447,11 @@ fn emit_scheduler_snapshot(app: &AppHandle) {
     }
 }
 
+#[tauri::command]
+async fn check_updates(app: AppHandle) -> updater::UpdateCheckResult {
+    updater::check_and_update(&app, true).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -462,6 +468,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             // Launch-at-login starts hidden in the tray; the dashboard opens
@@ -471,7 +478,8 @@ pub fn run() {
         .manage(app_state)
         .setup(|app| {
             let handle = app.handle().clone();
-            tauri::async_runtime::spawn(scheduler_loop(handle));
+            tauri::async_runtime::spawn(scheduler_loop(handle.clone()));
+            tauri::async_runtime::spawn(updater::update_loop(handle));
             if let Some(window) = app.get_webview_window("main") {
                 tray::close_to_tray(&window);
                 if std::env::args().any(|arg| arg == "--hidden") {
@@ -504,6 +512,7 @@ pub fn run() {
             set_launch_at_login,
             preview_prayer_times,
             get_dashboard,
+            check_updates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

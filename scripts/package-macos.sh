@@ -5,6 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Sign updater artifacts (.app.tar.gz.sig) with the minisign key, see
+# package-windows.sh for key generation.
+if [ -f "$HOME/.tauri/teams-presence-manager.key" ]; then
+  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/teams-presence-manager.key"
+fi
+
 npm run tauri build -- --bundles app
 
 APP_PATH="src-tauri/target/release/bundle/macos/Teams Presence Manager.app"
