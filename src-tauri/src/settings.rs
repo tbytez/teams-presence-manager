@@ -11,10 +11,11 @@ pub const GRAPH_SCOPES: &str = "User.Read Presence.Read Presence.ReadWrite offli
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const RUNTIME_FILE: &str = "runtime.json";
 
-pub const PRESENCE_PAIRS: [(&str, &str, &str); 5] = [
+pub const PRESENCE_PAIRS: [(&str, &str, &str); 6] = [
     ("Available", "Available", "Available"),
     ("Busy", "InACall", "Busy"),
     ("Busy", "InAConferenceCall", "Busy (conference call)"),
+    ("BeRightBack", "BeRightBack", "Be right back"),
     ("Away", "Away", "Away"),
     ("DoNotDisturb", "Presenting", "Do not disturb"),
 ];
@@ -22,10 +23,28 @@ pub const PRESENCE_PAIRS: [(&str, &str, &str); 5] = [
 pub const VALID_DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 pub const PRAYER_ORDER: [&str; 6] = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PresenceBackend {
+    /// Microsoft Graph; needs a sign-in and, in many tenants, admin consent.
+    Graph,
+    /// The status menu of the locally running Teams app; no sign-in.
+    TeamsApp,
+}
+
+impl PresenceBackend {
+    fn graph() -> Self {
+        Self::Graph
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub schema_version: u32,
+    /// How presence is written. Settings saved before this existed used Graph.
+    #[serde(default = "PresenceBackend::graph")]
+    pub presence_backend: PresenceBackend,
     /// Blank or null means the convenience public client used by ms-teams-cli.
     pub client_id: Option<String>,
     pub tenant_id: String,
@@ -45,6 +64,12 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             schema_version: 1,
+            // New Windows installs work without any sign-in or tenant consent.
+            presence_backend: if cfg!(windows) {
+                PresenceBackend::TeamsApp
+            } else {
+                PresenceBackend::Graph
+            },
             client_id: None,
             tenant_id: DEFAULT_TENANT_ID.to_string(),
             scheduler_enabled: false,
@@ -502,6 +527,13 @@ pub fn display_prayer(prayer: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_saved_before_backends_existed_keep_using_graph() {
+        let settings: AppSettings =
+            serde_json::from_str(r#"{"tenantId":"organizations"}"#).unwrap();
+        assert_eq!(settings.presence_backend, PresenceBackend::Graph);
+    }
 
     #[test]
     fn default_settings_are_valid() {

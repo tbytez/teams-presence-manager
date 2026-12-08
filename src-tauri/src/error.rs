@@ -14,6 +14,8 @@ pub enum AppError {
     Network(String),
     #[error("Microsoft Graph error ({status}): {message}")]
     Graph { status: u16, message: String },
+    #[error("Teams app: {0}")]
+    TeamsApp(String),
     #[error("Secure token storage error: {0}")]
     Keyring(String),
     #[error("Settings error: {0}")]

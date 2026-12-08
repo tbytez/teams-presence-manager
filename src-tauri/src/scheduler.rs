@@ -11,11 +11,12 @@ use crate::error::{AppError, Result};
 use crate::graph::GraphClient;
 use crate::prayer::compute_prayer_times;
 use crate::settings::{
-    AppSettings, FixedRule, PrayerAutomation, RUNTIME_FILE, VALID_DAYS, display_prayer,
-    parse_timezone, presence_display, validate_presence_pair,
+    AppSettings, FixedRule, PrayerAutomation, PresenceBackend, RUNTIME_FILE, VALID_DAYS,
+    display_prayer, parse_timezone, presence_display, validate_presence_pair,
 };
 use crate::state::AppState;
 use crate::storage::{app_config_dir, load_json_file, save_json_file};
+use crate::teams_app::{self, TeamsStatus};
 use crate::tray;
 
 const SCHEDULER_TICK_SECONDS: u64 = 15;
@@ -166,11 +167,19 @@ pub async fn scheduler_tick(app: &AppHandle) {
     let mut runtime = runtime_snapshot(&state);
     runtime.last_tick_at = Some(now);
 
+    // Retrying against the Teams app opens its menu, so failed attempts back off
+    // instead of repeating on every tick.
+    let backing_off = teams_app_backing_off(&settings, &runtime, now);
+
     if !settings.scheduler_enabled {
         runtime.manual_override_until = None;
         runtime.override_label = None;
         runtime.paused_until = None;
         if runtime.last_applied_key.is_some() {
+            if backing_off {
+                commit_runtime(app, &state, &settings, runtime);
+                return;
+            }
             match cleanup_applied_presence(app, &settings, &mut runtime).await {
                 Ok(()) => set_runtime_event(
                     &mut runtime,
@@ -234,6 +243,10 @@ pub async fn scheduler_tick(app: &AppHandle) {
     };
 
     let Some(window) = desired else {
+        if backing_off && runtime.last_applied_key.is_some() {
+            commit_runtime(app, &state, &settings, runtime);
+            return;
+        }
         match cleanup_applied_presence(app, &settings, &mut runtime).await {
             Ok(()) => {
                 clear_active_metadata(&mut runtime);
@@ -254,9 +267,12 @@ pub async fn scheduler_tick(app: &AppHandle) {
         window.activity,
         message.clone().unwrap_or_default()
     );
-    let refresh_due = runtime.last_write_at.is_none_or(|written_at| {
-        now - written_at >= Duration::seconds(settings.refresh_seconds as i64)
-    });
+    // A status picked in the Teams app does not expire within minutes like a
+    // Graph session, so it is written once per window and never re-asserted.
+    let refresh_due = settings.presence_backend == PresenceBackend::Graph
+        && runtime.last_write_at.is_none_or(|written_at| {
+            now - written_at >= Duration::seconds(settings.refresh_seconds as i64)
+        });
     let changed = runtime.last_applied_key.as_deref() != Some(fingerprint.as_str());
 
     runtime.active_label = Some(window.label.clone());
@@ -271,6 +287,11 @@ pub async fn scheduler_tick(app: &AppHandle) {
         return;
     }
 
+    if backing_off {
+        commit_runtime(app, &state, &settings, runtime);
+        return;
+    }
+
     match apply_window_presence(app, &settings, &window, message, &fingerprint, &mut runtime).await
     {
         Ok(()) => {
@@ -278,7 +299,7 @@ pub async fn scheduler_tick(app: &AppHandle) {
                 send_notification(
                     app,
                     "Presence writes recovered",
-                    "Microsoft Graph writes are succeeding again.",
+                    "Your Teams status is being updated again.",
                 );
             }
             runtime.consecutive_failures = 0;
@@ -327,9 +348,21 @@ fn record_write_failure(app: &AppHandle, runtime: &mut RuntimeState, error: &App
         send_notification(
             app,
             "Presence writes failing",
-            "3 Microsoft Graph writes in a row failed. The scheduler keeps retrying automatically.",
+            &format!("3 attempts in a row failed; retrying automatically. {message}"),
         );
     }
+}
+
+fn teams_app_backing_off(
+    settings: &AppSettings,
+    runtime: &RuntimeState,
+    now: DateTime<Utc>,
+) -> bool {
+    settings.presence_backend == PresenceBackend::TeamsApp
+        && runtime.consecutive_failures > 0
+        && runtime.last_error_at.is_some_and(|failed_at| {
+            now - failed_at < Duration::minutes(i64::from(runtime.consecutive_failures.min(5)))
+        })
 }
 
 async fn apply_window_presence(
@@ -340,6 +373,22 @@ async fn apply_window_presence(
     fingerprint: &str,
     runtime: &mut RuntimeState,
 ) -> Result<()> {
+    if settings.presence_backend == PresenceBackend::TeamsApp {
+        teams_app::set_status(TeamsStatus::from_availability(&window.availability)?).await?;
+        if let Some(message) = &message {
+            if runtime.last_applied_message.as_ref() != Some(message) {
+                teams_app::set_status_message(Some(message)).await?;
+            }
+        } else if runtime.last_applied_message.is_some() {
+            teams_app::set_status_message(None).await?;
+        }
+        runtime.last_applied_key = Some(fingerprint.to_string());
+        runtime.last_applied_message = message;
+        runtime.last_write_at = Some(Utc::now());
+        runtime.total_writes += 1;
+        set_runtime_event(runtime, format!("Applied {}", window.label));
+        return Ok(());
+    }
     let client = graph_client_for_app(app, settings).await?;
     let expiration = expiration_duration(window.end, Utc::now());
     let session_id = presence_session_id(settings, &client);
@@ -368,7 +417,7 @@ async fn apply_window_presence(
     Ok(())
 }
 
-async fn cleanup_applied_presence(
+pub async fn cleanup_applied_presence(
     app: &AppHandle,
     settings: &AppSettings,
     runtime: &mut RuntimeState,
@@ -376,16 +425,34 @@ async fn cleanup_applied_presence(
     if runtime.last_applied_key.is_none() && runtime.last_applied_message.is_none() {
         return Ok(());
     }
-    let client = graph_client_for_app(app, settings).await?;
-    let session_id = presence_session_id(settings, &client);
-    client.clear_presence(&session_id).await?;
-    if runtime.last_applied_message.is_some() {
-        client.clear_status_message().await?;
-    }
+    clear_published_presence(app, settings, runtime.last_applied_message.is_some()).await?;
     runtime.last_applied_key = None;
     runtime.last_applied_message = None;
     runtime.last_write_at = None;
-    set_runtime_event(runtime, "Cleared this app's Teams presence session".into());
+    runtime.consecutive_failures = 0;
+    set_runtime_event(runtime, "Cleared the presence set by this app".into());
+    Ok(())
+}
+
+/// Hand presence back to Teams through whichever backend published it.
+pub async fn clear_published_presence(
+    app: &AppHandle,
+    settings: &AppSettings,
+    clear_message: bool,
+) -> Result<()> {
+    if settings.presence_backend == PresenceBackend::TeamsApp {
+        teams_app::set_status(TeamsStatus::Reset).await?;
+        if clear_message {
+            teams_app::set_status_message(None).await?;
+        }
+        return Ok(());
+    }
+    let client = graph_client_for_app(app, settings).await?;
+    let session_id = presence_session_id(settings, &client);
+    client.clear_presence(&session_id).await?;
+    if clear_message {
+        client.clear_status_message().await?;
+    }
     Ok(())
 }
 
@@ -767,7 +834,35 @@ pub async fn apply_manual_presence(
     }
     let state = app.state::<AppState>();
     let settings = state.settings.lock().unwrap().clone();
-    let client = match graph_client_for_app(app, &settings).await {
+    let now = Utc::now();
+    let end = now + Duration::minutes(i64::from(duration_minutes));
+    let uses_teams_app = settings.presence_backend == PresenceBackend::TeamsApp;
+    let manual_message = status_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .map(str::to_string);
+    let write = async {
+        if uses_teams_app {
+            teams_app::set_status(TeamsStatus::from_availability(availability)?).await?;
+            if let Some(message) = manual_message.as_deref() {
+                teams_app::set_status_message(Some(message)).await?;
+            }
+            return Ok(None);
+        }
+        let client = graph_client_for_app(app, &settings).await?;
+        let session_id = presence_session_id(&settings, &client);
+        client
+            .set_presence(
+                &session_id,
+                availability,
+                activity,
+                &expiration_duration(end, now),
+            )
+            .await?;
+        Ok(Some(client))
+    };
+    let client = match write.await {
         Ok(client) => client,
         Err(error) => {
             let mut runtime = runtime_snapshot(&state);
@@ -776,32 +871,18 @@ pub async fn apply_manual_presence(
             return Err(error);
         }
     };
-    let now = Utc::now();
-    let end = now + Duration::minutes(i64::from(duration_minutes));
-    let expiration = expiration_duration(end, now);
-    let session_id = presence_session_id(&settings, &client);
-    if let Err(error) = client
-        .set_presence(&session_id, availability, activity, &expiration)
-        .await
-    {
-        let mut runtime = runtime_snapshot(&state);
-        record_write_failure(app, &mut runtime, &error);
-        commit_runtime(app, &state, &settings, runtime);
-        return Err(error);
-    }
-    let manual_message = status_message
-        .as_deref()
-        .map(str::trim)
-        .filter(|message| !message.is_empty())
-        .map(str::to_string);
-    let status_result = if let Some(message) = manual_message.as_deref() {
-        client.set_status_message(message, Some(end)).await
-    } else {
-        Ok(())
+    let status_result = match (&client, manual_message.as_deref()) {
+        (Some(client), Some(message)) => client.set_status_message(message, Some(end)).await,
+        _ => Ok(()),
     };
 
     let mut runtime = runtime_snapshot(&state);
     runtime.manual_override_until = Some(end);
+    if uses_teams_app {
+        // Nothing expires on its own here: mark the status as ours so the
+        // scheduler replaces or resets it once the override ends.
+        runtime.last_applied_key = Some("manual".to_string());
+    }
     runtime.override_label = Some(label.to_string());
     runtime.active_label = Some(label.to_string());
     runtime.active_until = Some(end);
@@ -849,6 +930,28 @@ fn clear_active_metadata(runtime: &mut RuntimeState) {
 mod tests {
     use super::*;
     use crate::settings::{PrayerAutomation, PrayerSettings};
+
+    #[test]
+    fn teams_app_failures_back_off_but_graph_failures_do_not() {
+        let now = Utc::now();
+        let mut settings = AppSettings {
+            presence_backend: PresenceBackend::TeamsApp,
+            ..AppSettings::default()
+        };
+        let runtime = RuntimeState {
+            consecutive_failures: 2,
+            last_error_at: Some(now - Duration::seconds(90)),
+            ..RuntimeState::default()
+        };
+        assert!(teams_app_backing_off(&settings, &runtime, now));
+        assert!(!teams_app_backing_off(
+            &settings,
+            &runtime,
+            now + Duration::seconds(31)
+        ));
+        settings.presence_backend = PresenceBackend::Graph;
+        assert!(!teams_app_backing_off(&settings, &runtime, now));
+    }
 
     #[test]
     fn expiration_is_clamped_to_graph_range() {

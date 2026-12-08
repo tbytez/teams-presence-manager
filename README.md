@@ -14,7 +14,9 @@ flowchart LR
         prayer["Prayer windows<br>offline solar calculation"] --> scheduler
         manual["Pause / manual override"] -.->|"suppresses"| scheduler
     end
-    scheduler -->|"setPresence — application session"| graph["Microsoft Graph"]
+    scheduler -->|"Teams app mode — no sign-in"| client["Teams desktop app<br>status menu"]
+    scheduler -->|"Graph mode — setPresence"| graph["Microsoft Graph"]
+    client --> teams
     graph --> teams["Your Teams status<br>as others see it"]
 ```
 
@@ -27,13 +29,13 @@ flowchart TD
     paused -->|"no"| override{"Manual override active?"}
     override -->|"yes"| leave["Leave the manual presence alone"]
     override -->|"no"| window{"Inside a scheduled window?"}
-    window -->|"yes — highest priority wins"| write["Write that presence, refresh every 4 min"]
+    window -->|"yes — highest priority wins"| write["Write that presence<br>(Graph mode refreshes every 4 min)"]
     window -->|"no"| outside{"Outside-window action"}
     outside -->|"fallback"| fallback["Write fallback presence"]
-    outside -->|"clear"| clear["Clear this app's presence session"]
+    outside -->|"clear"| clear["Clear the presence this app set"]
 ```
 
-Writes use `setPresence` (an application session), never `setUserPreferredPresence` — so the app coexists with your real activity instead of trampling it.
+In Graph mode, writes use `setPresence` (an application session), never `setUserPreferredPresence` — so the app coexists with your real activity instead of trampling it.
 
 ## Features
 
@@ -56,22 +58,37 @@ Download from [GitHub releases](https://github.com/tbytez/teams-presence-manager
 
 Binaries are unsigned: expect SmartScreen ("More info → Run anyway") on Windows and right-click → Open on macOS. Once running, updates install automatically.
 
-## Sign-in
+## Connecting to Teams
+
+Choose a method during setup or under **Connection**.
+
+### Teams app (Windows, no sign-in)
+
+The default for new Windows installs. The app picks your status in the Teams desktop client you are already signed in to, using Windows UI Automation. It needs no Microsoft sign-in or Graph consent, and never reads Teams tokens or simulates keyboard or mouse input.
+
+- Keep the Teams window open or minimized, not closed to the tray
+- Teams must use English as its display language
+- The profile menu opens briefly at each scheduled change; a status you pick yourself mid-window is left alone
+- Status messages are set through the same menu automation, but do not expire on their own — the app updates or clears them at each change
+- Teams can still show Away when the PC is idle or locked
+- A Teams redesign can break this mode; the app reports an error when it cannot find the menu
+
+### Microsoft Graph (sign-in)
 
 Two options, both use the OAuth device-code flow with only `User.Read`, `Presence.Read`, `Presence.ReadWrite`, `offline_access`:
 
 1. **Built-in public client** (default) — zero setup. Consent is granted to the ms-teams-cli app registration, controlled by its publisher. The OAuth flow is strictly between this app and Microsoft, but review that trust decision
 2. **Your own app registration** (recommended for organizations) — create a public-client registration in Entra with those four delegated permissions, then uncheck "Use built-in public client" in the app and enter your client/tenant IDs
 
-Corporate tenants: your organization may restrict consent to third-party apps — option 2 with IT admin approval is the answer.
+Corporate tenants: your organization may restrict consent to third-party apps — use option 2 with IT admin approval, or Teams app mode.
 
 ## Teams limitations worth knowing
 
 - The app must be running to write presence — enable launch at login
-- Work/school accounts only; personal Microsoft accounts can't use `Presence.ReadWrite`
-- A manually picked status in Teams can outrank the app session; calendar states ("in a meeting") can't be overridden via `setPresence`
-- Presence sessions expire after 4 hours — the scheduler refreshes them while a window is active
-- Teams clients poll, so writes take a few minutes to become visible to others
+- Graph mode: work/school accounts only; personal Microsoft accounts can't use `Presence.ReadWrite`
+- Graph mode: a manually picked status in Teams can outrank the app session; calendar states ("in a meeting") can't be overridden via `setPresence`
+- Graph mode: presence sessions expire after 4 hours — the scheduler refreshes them while a window is active
+- Graph mode: Teams clients poll, so writes take a few minutes to become visible to others
 
 ## Development
 

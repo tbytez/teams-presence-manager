@@ -6,6 +6,7 @@ mod scheduler;
 mod settings;
 mod state;
 mod storage;
+mod teams_app;
 mod tray;
 mod updater;
 
@@ -25,7 +26,7 @@ use scheduler::{
     PauseMode, SchedulerSnapshot, WindowInfo, graph_client_for_app, presence_session_id,
     scheduler_loop, snapshot,
 };
-use settings::AppSettings;
+use settings::{AppSettings, PresenceBackend};
 use state::AppState;
 
 type CommandResult<T> = std::result::Result<T, String>;
@@ -62,13 +63,16 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(settings: AppSettings, app: AppHandle) -> CommandResult<AppSettings> {
+async fn save_settings(settings: AppSettings, app: AppHandle) -> CommandResult<AppSettings> {
     let normalized = settings.normalized();
     command_error(normalized.validate())?;
     command_error(storage::save_settings(&normalized))?;
-    {
+    let previous = {
         let state = app.state::<AppState>();
-        *state.settings.lock().unwrap() = normalized.clone();
+        std::mem::replace(&mut *state.settings.lock().unwrap(), normalized.clone())
+    };
+    if previous.presence_backend != normalized.presence_backend {
+        release_previous_backend(&app, &previous).await;
     }
     if let Err(error) = app.emit("settings-updated", &normalized) {
         tracing::debug!("Could not emit settings update: {error}");
@@ -76,6 +80,30 @@ fn save_settings(settings: AppSettings, app: AppHandle) -> CommandResult<AppSett
     emit_scheduler_snapshot(&app);
     tray::refresh_tray(&app);
     Ok(normalized)
+}
+
+/// Best-effort: a status left behind by the old backend could outrank the new
+/// one, but being unable to clear it must not block switching.
+async fn release_previous_backend(app: &AppHandle, previous: &AppSettings) {
+    let state = app.state::<AppState>();
+    let mut published = state.runtime.lock().unwrap().clone();
+    if let Err(error) = scheduler::cleanup_applied_presence(app, previous, &mut published).await {
+        tracing::warn!("Could not clear presence from the previous backend: {error}");
+    }
+    let mut runtime = state.runtime.lock().unwrap();
+    runtime.last_applied_key = None;
+    runtime.last_applied_message = None;
+    runtime.last_write_at = None;
+    runtime.manual_override_until = None;
+    runtime.override_label = None;
+    runtime.consecutive_failures = 0;
+    runtime.last_notified_error = None;
+    runtime.last_error = None;
+    runtime.last_error_at = None;
+    runtime.last_event = Some("Presence method changed".to_string());
+    if let Err(error) = scheduler::save_runtime(&runtime) {
+        tracing::warn!("Could not save runtime after changing presence method: {error}");
+    }
 }
 
 #[tauri::command]
@@ -183,6 +211,9 @@ async fn refresh_presence(app: AppHandle) -> CommandResult<PresenceInfo> {
         let state = app.state::<AppState>();
         state.settings.lock().unwrap().clone()
     };
+    if settings.presence_backend == PresenceBackend::TeamsApp {
+        return command_error(teams_app::read_presence().await);
+    }
     let client = command_error(graph_client_for_app(&app, &settings).await)?;
     command_error(client.presence().await)
 }
@@ -265,16 +296,11 @@ async fn clear_presence_now(app: AppHandle) -> CommandResult<serde_json::Value> 
         let state = app.state::<AppState>();
         state.settings.lock().unwrap().clone()
     };
-    let client = command_error(graph_client_for_app(&app, &settings).await)?;
-    let session_id = presence_session_id(&settings, &client);
-    command_error(client.clear_presence(&session_id).await)?;
     let should_clear_status = {
         let state = app.state::<AppState>();
         state.runtime.lock().unwrap().last_applied_message.is_some()
     };
-    if should_clear_status {
-        command_error(client.clear_status_message().await)?;
-    }
+    command_error(scheduler::clear_published_presence(&app, &settings, should_clear_status).await)?;
     let runtime = {
         let state = app.state::<AppState>();
         let mut runtime = state.runtime.lock().unwrap().clone();
@@ -335,7 +361,18 @@ async fn get_dashboard(app: AppHandle) -> Dashboard {
     let mut presence = None;
     let mut profile = None;
     let mut presence_error = None;
-    if auth.signed_in {
+    if settings.presence_backend == PresenceBackend::TeamsApp {
+        // The dashboard polls; leave Teams alone while nobody is looking.
+        let visible = app
+            .get_webview_window("main")
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+        if visible {
+            match teams_app::read_presence().await {
+                Ok(value) => presence = Some(value),
+                Err(error) => presence_error = Some(error.user_message()),
+            }
+        }
+    } else if auth.signed_in {
         match graph_client_for_app(&app, &settings).await {
             Ok(client) => {
                 match client.presence().await {

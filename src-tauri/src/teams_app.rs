@@ -1,0 +1,784 @@
+//! Sign-in-free presence backend: picks the status in the Teams desktop client
+//! the user is already signed in to, through Windows UI Automation.
+//!
+//! This makes the same choice a person makes in the profile menu. It never
+//! reads Teams' tokens, cookies, or network traffic, and never simulates
+//! keyboard or mouse input, so it cannot type into the wrong window.
+
+use std::sync::Mutex;
+
+use crate::error::{AppError, Result};
+use crate::graph::PresenceInfo;
+
+/// Only one menu interaction may run at a time.
+static UI_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamsStatus {
+    Available,
+    Busy,
+    DoNotDisturb,
+    BeRightBack,
+    Away,
+    /// "Reset status": hand presence back to Teams' own activity detection.
+    Reset,
+}
+
+impl TeamsStatus {
+    pub fn from_availability(availability: &str) -> Result<Self> {
+        match availability {
+            "Available" => Ok(Self::Available),
+            "Busy" => Ok(Self::Busy),
+            "DoNotDisturb" => Ok(Self::DoNotDisturb),
+            "BeRightBack" => Ok(Self::BeRightBack),
+            "Away" => Ok(Self::Away),
+            other => Err(AppError::InvalidInput(format!(
+                "The Teams app has no menu entry for '{other}'"
+            ))),
+        }
+    }
+
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    fn menu_labels(self) -> &'static [&'static str] {
+        match self {
+            Self::Available => &["available"],
+            Self::Busy => &["busy"],
+            Self::DoNotDisturb => &["do not disturb"],
+            Self::BeRightBack => &["be right back"],
+            Self::Away => &["appear away", "away"],
+            Self::Reset => &["reset status"],
+        }
+    }
+}
+
+pub async fn set_status(status: TeamsStatus) -> Result<()> {
+    run_blocking(move || platform::set_status(status)).await
+}
+
+/// Set or clear the Teams status message through the profile menu dialog.
+/// `None` or an empty string clears the current message.
+pub async fn set_status_message(message: Option<&str>) -> Result<()> {
+    let message = message
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| text.chars().take(280).collect::<String>());
+    run_blocking(move || platform::set_status_message(message.as_deref())).await
+}
+
+/// Read the status shown on the Teams profile button, without opening anything.
+pub async fn read_presence() -> Result<PresenceInfo> {
+    let name = run_blocking(platform::read_profile_name).await?;
+    let availability = availability_from_name(&name).ok_or_else(|| {
+        AppError::TeamsApp(
+            "Teams is open, but its status could not be read. Teams must use English as its display language."
+                .into(),
+        )
+    })?;
+    Ok(PresenceInfo {
+        id: None,
+        availability: Some(availability.to_string()),
+        activity: Some(availability.to_string()),
+        status_message: None,
+    })
+}
+
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = UI_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        work()
+    })
+    .await
+    .map_err(|error| AppError::Internal(format!("Teams automation task failed: {error}")))?
+}
+
+fn normalize(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Whole-phrase search, so "unavailable" never counts as "available".
+fn contains_phrase(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + phrase.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// Profile button names look like "Your profile, status Do not disturb".
+fn availability_from_name(name: &str) -> Option<&'static str> {
+    let name = normalize(name);
+    // Only look after "status" so a display name cannot be read as a presence.
+    let status = name.rsplit_once("status").map_or("", |(_, rest)| rest);
+    const PHRASES: [(&str, &str); 13] = [
+        ("do not disturb", "DoNotDisturb"),
+        ("presenting", "DoNotDisturb"),
+        ("focusing", "DoNotDisturb"),
+        ("be right back", "BeRightBack"),
+        ("in a call", "Busy"),
+        ("in a meeting", "Busy"),
+        ("on the phone", "Busy"),
+        ("busy", "Busy"),
+        ("out of office", "Away"),
+        ("away", "Away"),
+        ("offline", "Offline"),
+        ("invisible", "Offline"),
+        ("available", "Available"),
+    ];
+    PHRASES
+        .iter()
+        .find(|(phrase, _)| contains_phrase(status, phrase))
+        .map(|(_, availability)| *availability)
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+mod matching {
+    use super::{TeamsStatus, contains_phrase, normalize};
+
+    /// The profile-menu row that shows the current status and opens the list.
+    pub fn is_current_status_row(name: &str) -> bool {
+        const LABELS: [&str; 14] = [
+            "available",
+            "busy",
+            "do not disturb",
+            "be right back",
+            "appear away",
+            "away",
+            "appear offline",
+            "offline",
+            "in a call",
+            "in a meeting",
+            "presenting",
+            "focusing",
+            "on the phone",
+            "out of office",
+        ];
+        let name = normalize(name);
+        !name.contains("message")
+            && !name.contains("location")
+            && LABELS.iter().any(|label| contains_phrase(&name, label))
+    }
+
+    /// A choice in the status list: the label, optionally followed by a
+    /// punctuation-separated suffix such as ", selected".
+    pub fn is_choice(name: &str, status: TeamsStatus) -> bool {
+        let name = normalize(name);
+        status.menu_labels().iter().any(|label| {
+            name.strip_prefix(label)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([',', '.', ';', '(']))
+        })
+    }
+
+    /// The menu entry that opens the status-message editor.
+    pub fn is_status_message_entry(name: &str) -> bool {
+        normalize(name).starts_with("set status message")
+    }
+
+    /// Buttons that confirm the status-message editor.
+    pub fn is_message_save_button(name: &str) -> bool {
+        let name = normalize(name);
+        ["done", "save", "apply"]
+            .iter()
+            .any(|label| name.strip_prefix(label).is_some_and(|rest| rest.is_empty()))
+    }
+
+    /// Whether the profile button agrees with the status just chosen. Calls and
+    /// meetings legitimately outrank a chosen status, so those count as applied.
+    pub fn confirms(name: &str, status: TeamsStatus) -> bool {
+        let name = normalize(name);
+        let shown = name.rsplit_once("status").map_or("", |(_, rest)| rest);
+        let overridden = [
+            "in a call",
+            "in a meeting",
+            "presenting",
+            "focusing",
+            "on the phone",
+            "out of office",
+        ];
+        status == TeamsStatus::Reset
+            || status
+                .menu_labels()
+                .iter()
+                .chain(overridden.iter())
+                .any(|label| contains_phrase(shown, label))
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::TeamsStatus;
+    use crate::error::{AppError, Result};
+
+    fn unsupported<T>() -> Result<T> {
+        Err(AppError::TeamsApp(
+            "Controlling the Teams app without sign-in is only available on Windows".into(),
+        ))
+    }
+
+    pub fn set_status(_status: TeamsStatus) -> Result<()> {
+        unsupported()
+    }
+
+    pub fn read_profile_name() -> Result<String> {
+        unsupported()
+    }
+
+    pub fn set_status_message(_message: Option<&str>) -> Result<()> {
+        unsupported()
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_SHOWMINNOACTIVE,
+        SW_SHOWNOACTIVATE, ShowWindow,
+    };
+    use windows::core::{BOOL, BSTR, PWSTR};
+
+    use super::{TeamsStatus, matching};
+    use crate::error::{AppError, Result};
+
+    const PROFILE_BUTTON_ID: &str = "idna-me-control-avatar-trigger";
+    /// Chromium builds its accessibility tree lazily after the first query.
+    const TREE_TIMEOUT: Duration = Duration::from_secs(10);
+    const MENU_TIMEOUT: Duration = Duration::from_secs(5);
+    const POLL: Duration = Duration::from_millis(200);
+
+    impl From<windows::core::Error> for AppError {
+        fn from(error: windows::core::Error) -> Self {
+            AppError::TeamsApp(format!("Windows UI Automation failed: {error}"))
+        }
+    }
+
+    struct ComGuard;
+    impl ComGuard {
+        fn new() -> Result<Self> {
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+            Ok(Self)
+        }
+    }
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    /// Closes the profile menu on every exit path, including failures.
+    struct OpenMenu<'a>(&'a IUIAutomationElement);
+    impl Drop for OpenMenu<'_> {
+        fn drop(&mut self) {
+            if let Some(pattern) = expand_pattern(self.0)
+                && unsafe { pattern.CurrentExpandCollapseState() }
+                    .is_ok_and(|state| state == ExpandCollapseState_Expanded)
+            {
+                let _ = unsafe { pattern.Collapse() };
+            }
+        }
+    }
+
+    unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` is the Vec passed by `teams_windows`, alive for the call.
+        let windows = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() && is_teams_window(hwnd) {
+            windows.push(hwnd);
+        }
+        true.into()
+    }
+
+    fn teams_windows() -> Result<Vec<HWND>> {
+        let mut windows: Vec<HWND> = Vec::new();
+        unsafe { EnumWindows(Some(collect_window), LPARAM(&raw mut windows as isize)) }?;
+        if windows.is_empty() {
+            return Err(AppError::TeamsApp(
+                "No Teams window found. Open Microsoft Teams and leave its window open or minimized (not closed to the tray)."
+                    .into(),
+            ));
+        }
+        Ok(windows)
+    }
+
+    fn is_teams_window(hwnd: HWND) -> bool {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        else {
+            return false;
+        };
+        let mut buffer = [0u16; 1024];
+        let mut length = buffer.len() as u32;
+        let result = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut length,
+            )
+        };
+        let _ = unsafe { CloseHandle(process) };
+        result.is_ok()
+            && String::from_utf16_lossy(&buffer[..length as usize])
+                .rsplit('\\')
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("ms-teams.exe"))
+    }
+
+    struct Session {
+        automation: IUIAutomation,
+        root: IUIAutomationElement,
+        profile: IUIAutomationElement,
+        /// Windows we un-minimized so Chromium would lay out its tree.
+        /// Re-minimized when the session ends.
+        restored: Vec<HWND>,
+    }
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            for &hwnd in &self.restored {
+                let _ = unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE) };
+            }
+        }
+    }
+
+    impl Session {
+        fn open() -> Result<Self> {
+            let automation: IUIAutomation =
+                unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }?;
+            let condition = unsafe {
+                automation.CreatePropertyCondition(
+                    UIA_AutomationIdPropertyId,
+                    &VARIANT::from(BSTR::from(PROFILE_BUTTON_ID)),
+                )
+            }?;
+            let deadline = Instant::now() + TREE_TIMEOUT;
+            // Chromium trims its accessibility tree while minimized, so after a
+            // short grace period un-minimize Teams (without activating it). The
+            // windows are minimized again when the session ends.
+            let restore_after = Instant::now() + Duration::from_millis(1200);
+            let mut restored: Vec<HWND> = Vec::new();
+            loop {
+                // Re-enumerate every pass: Teams can recreate its window.
+                let windows = teams_windows()?;
+                // Meeting and pop-out chat windows have no profile button.
+                for &hwnd in &windows {
+                    let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+                        continue;
+                    };
+                    if let Ok(profile) =
+                        unsafe { root.FindFirst(TreeScope_Descendants, &condition) }
+                    {
+                        return Ok(Self {
+                            automation,
+                            root,
+                            profile,
+                            restored,
+                        });
+                    }
+                }
+                if Instant::now() >= restore_after {
+                    for &hwnd in &windows {
+                        if unsafe { IsIconic(hwnd) }.as_bool() && !restored.contains(&hwnd) {
+                            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+                            restored.push(hwnd);
+                        }
+                    }
+                }
+                if Instant::now() >= deadline {
+                    for &hwnd in &restored {
+                        let _ = unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE) };
+                    }
+                    return Err(AppError::TeamsApp(
+                        "Teams is running, but its profile button was not found. Open the main Teams window once, then leave it open or minimized (not closed to the tray)."
+                            .into(),
+                    ));
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+
+        /// Every interactive element in the Teams window with its name.
+        fn controls(&self) -> Result<Vec<(IUIAutomationElement, String)>> {
+            let types = [
+                UIA_ButtonControlTypeId,
+                UIA_MenuItemControlTypeId,
+                UIA_RadioButtonControlTypeId,
+                UIA_CheckBoxControlTypeId,
+                UIA_ListItemControlTypeId,
+            ];
+            let mut condition: Option<IUIAutomationCondition> = None;
+            for control_type in types {
+                let next = unsafe {
+                    self.automation.CreatePropertyCondition(
+                        UIA_ControlTypePropertyId,
+                        &VARIANT::from(control_type.0),
+                    )
+                }?;
+                condition = Some(match condition {
+                    Some(previous) => {
+                        unsafe { self.automation.CreateOrCondition(&previous, &next) }?
+                    }
+                    None => next,
+                });
+            }
+            let condition = condition.expect("at least one control type");
+            let cache = unsafe { self.automation.CreateCacheRequest() }?;
+            unsafe { cache.AddProperty(UIA_NamePropertyId) }?;
+            let found = unsafe {
+                self.root
+                    .FindAllBuildCache(TreeScope_Descendants, &condition, &cache)
+            }?;
+            let mut controls = Vec::new();
+            for index in 0..unsafe { found.Length() }? {
+                let element = unsafe { found.GetElement(index) }?;
+                let name = unsafe { element.CachedName() }
+                    .map(|name| name.to_string())
+                    .unwrap_or_default();
+                if !name.trim().is_empty() {
+                    controls.push((element, name));
+                }
+            }
+            Ok(controls)
+        }
+
+        fn contains(
+            &self,
+            known: &[(IUIAutomationElement, String)],
+            element: &IUIAutomationElement,
+            name: &str,
+        ) -> bool {
+            known.iter().any(|(other, other_name)| {
+                other_name == name
+                    && unsafe { self.automation.CompareElements(other, element) }
+                        .is_ok_and(|same| same.as_bool())
+            })
+        }
+
+        /// Every edit control in the window, regardless of name.
+        fn edits(&self) -> Result<Vec<IUIAutomationElement>> {
+            let condition = unsafe {
+                self.automation.CreatePropertyCondition(
+                    UIA_ControlTypePropertyId,
+                    &VARIANT::from(UIA_EditControlTypeId.0),
+                )
+            }?;
+            let found = unsafe { self.root.FindAll(TreeScope_Descendants, &condition) }?;
+            let mut edits = Vec::new();
+            for index in 0..unsafe { found.Length() }? {
+                edits.push(unsafe { found.GetElement(index) }?);
+            }
+            Ok(edits)
+        }
+
+        fn contains_element(
+            &self,
+            known: &[IUIAutomationElement],
+            element: &IUIAutomationElement,
+        ) -> bool {
+            known.iter().any(|other| {
+                unsafe { self.automation.CompareElements(other, element) }
+                    .is_ok_and(|same| same.as_bool())
+            })
+        }
+
+        /// Wait for an edit control that did not exist in `before` — the
+        /// status-message editor is the only edit the menu ever adds.
+        fn wait_for_new_edit(
+            &self,
+            before: &[IUIAutomationElement],
+        ) -> Result<IUIAutomationElement> {
+            let deadline = Instant::now() + MENU_TIMEOUT;
+            loop {
+                let edits = self.edits()?;
+                if let Some(edit) = edits
+                    .iter()
+                    .find(|edit| !self.contains_element(before, edit))
+                {
+                    return Ok(edit.clone());
+                }
+                if Instant::now() >= deadline {
+                    return Err(AppError::TeamsApp(
+                        "The status message editor did not open — no text box appeared in Teams."
+                            .into(),
+                    ));
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+
+        /// Wait for a matching control that was NOT in `before`. Restricting the
+        /// search to what a menu just added keeps chats, channels, or buttons
+        /// that happen to be called "Busy" from ever being activated.
+        fn wait_for_new(
+            &self,
+            before: &[(IUIAutomationElement, String)],
+            step: &str,
+            matches: impl Fn(&str) -> bool,
+        ) -> Result<IUIAutomationElement> {
+            let deadline = Instant::now() + MENU_TIMEOUT;
+            loop {
+                let controls = self.controls()?;
+                let best = controls
+                    .iter()
+                    .filter(|(_, name)| matches(name))
+                    .filter(|(element, name)| !self.contains(before, element, name))
+                    // Rows that also carry the account name are longer.
+                    .min_by_key(|(_, name)| name.len());
+                if let Some((element, _)) = best {
+                    return Ok(element.clone());
+                }
+                if Instant::now() >= deadline {
+                    let seen: Vec<String> = controls
+                        .iter()
+                        .filter(|(element, name)| !self.contains(before, element, name))
+                        .take(12)
+                        .map(|(_, name)| format!("“{}”", name.chars().take(40).collect::<String>()))
+                        .collect();
+                    return Err(AppError::TeamsApp(format!(
+                        "Could not find {step} in the Teams profile menu (Teams must be in English). Menu entries seen: {}",
+                        if seen.is_empty() {
+                            "none".to_string()
+                        } else {
+                            seen.join(", ")
+                        }
+                    )));
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+    }
+
+    fn expand_pattern(
+        element: &IUIAutomationElement,
+    ) -> Option<IUIAutomationExpandCollapsePattern> {
+        unsafe { element.GetCurrentPatternAs(UIA_ExpandCollapsePatternId) }.ok()
+    }
+
+    /// Activate a control through whichever accessibility pattern it offers.
+    /// Chromium exposes exactly one of these depending on the ARIA role.
+    fn activate(element: &IUIAutomationElement) -> Result<()> {
+        unsafe {
+            if let Some(pattern) = expand_pattern(element)
+                && pattern
+                    .CurrentExpandCollapseState()
+                    .is_ok_and(|state| state == ExpandCollapseState_Collapsed)
+            {
+                return Ok(pattern.Expand()?);
+            }
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            {
+                return Ok(pattern.Invoke()?);
+            }
+            if let Ok(pattern) = element
+                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            {
+                return Ok(pattern.DoDefaultAction()?);
+            }
+            let pattern: IUIAutomationSelectionItemPattern =
+                element.GetCurrentPatternAs(UIA_SelectionItemPatternId)?;
+            Ok(pattern.Select()?)
+        }
+    }
+
+    pub fn read_profile_name() -> Result<String> {
+        let _com = ComGuard::new()?;
+        let session = Session::open()?;
+        Ok(unsafe { session.profile.CurrentName() }?.to_string())
+    }
+
+    /// Write text into an edit control through accessibility patterns.
+    /// Chromium implements ValuePattern by dispatching real input events.
+    fn set_edit_text(edit: &IUIAutomationElement, text: &str) -> Result<()> {
+        unsafe {
+            if let Ok(pattern) =
+                edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            {
+                return Ok(pattern.SetValue(&BSTR::from(text))?);
+            }
+            if let Ok(pattern) = edit.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            ) {
+                return Ok(pattern.SetValue(&BSTR::from(text))?);
+            }
+        }
+        Err(AppError::TeamsApp(
+            "The Teams status message box does not accept text through accessibility.".into(),
+        ))
+    }
+
+    pub fn set_status_message(message: Option<&str>) -> Result<()> {
+        let _com = ComGuard::new()?;
+        let session = Session::open()?;
+        // If the user already has the menu open, start from a closed one.
+        drop(OpenMenu(&session.profile));
+        std::thread::sleep(POLL);
+
+        let closed = session.controls()?;
+        let closed_edits = session.edits()?;
+        let menu = OpenMenu(&session.profile);
+        activate(&session.profile)?;
+        let entry = session.wait_for_new(&closed, "the status message entry", |name| {
+            matching::is_status_message_entry(name)
+        })?;
+        activate(&entry)?;
+
+        let edit = session.wait_for_new_edit(&closed_edits)?;
+        set_edit_text(&edit, message.unwrap_or(""))?;
+
+        // The editor's confirm button is new since before the menu opened.
+        let save = session.wait_for_new(&closed, "the editor's Done button", |name| {
+            matching::is_message_save_button(name)
+        })?;
+        activate(&save)?;
+
+        // Confirm the editor actually closed; a disabled save button would
+        // leave it open with the message unapplied.
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            std::thread::sleep(POLL);
+            if unsafe { edit.CurrentName() }.is_err() {
+                drop(menu);
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(AppError::TeamsApp(
+                    "The status message editor stayed open — the message may not have been applied."
+                        .into(),
+                ));
+            }
+        }
+    }
+
+    pub fn set_status(status: TeamsStatus) -> Result<()> {
+        let _com = ComGuard::new()?;
+        let session = Session::open()?;
+        // If the user already has the menu open, start from a closed one.
+        drop(OpenMenu(&session.profile));
+        std::thread::sleep(POLL);
+
+        let closed = session.controls()?;
+        let menu = OpenMenu(&session.profile);
+        activate(&session.profile)?;
+        let current = session.wait_for_new(&closed, "the current status", |name| {
+            matching::is_current_status_row(name)
+        })?;
+
+        let opened = session.controls()?;
+        activate(&current)?;
+        let choice = session.wait_for_new(
+            &opened,
+            &format!("“{}”", status.menu_labels()[0]),
+            |name| matching::is_choice(name, status),
+        )?;
+        activate(&choice)?;
+
+        let deadline = Instant::now() + MENU_TIMEOUT;
+        loop {
+            std::thread::sleep(POLL);
+            let name = unsafe { session.profile.CurrentName() }
+                .map(|name| name.to_string())
+                .unwrap_or_default();
+            if matching::confirms(&name, status) {
+                drop(menu);
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(AppError::TeamsApp(format!(
+                    "The status was chosen, but Teams still shows “{name}”"
+                )));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matching::{confirms, is_choice, is_current_status_row};
+    use super::*;
+
+    #[test]
+    fn reads_status_from_profile_button() {
+        let read = |name| availability_from_name(name);
+        assert_eq!(read("Your profile, status Available"), Some("Available"));
+        assert_eq!(
+            read("Your profile, status Do not disturb"),
+            Some("DoNotDisturb")
+        );
+        assert_eq!(read("Your profile, status In a call"), Some("Busy"));
+        assert_eq!(read("Your profile, status Unavailable"), None);
+        assert_eq!(read("Busy Person"), None);
+    }
+
+    #[test]
+    fn choices_require_the_exact_label() {
+        assert!(is_choice("Busy", TeamsStatus::Busy));
+        assert!(is_choice("Appear away", TeamsStatus::Away));
+        assert!(is_choice("Available, selected", TeamsStatus::Available));
+        assert!(is_choice("Reset status", TeamsStatus::Reset));
+        assert!(!is_choice("Busy Bees team", TeamsStatus::Busy));
+        assert!(!is_choice("Available rooms", TeamsStatus::Available));
+    }
+
+    #[test]
+    fn current_status_row_is_not_the_status_message_row() {
+        assert!(is_current_status_row("Available"));
+        assert!(is_current_status_row("Status: Do not disturb"));
+        assert!(!is_current_status_row("Set status message"));
+        assert!(!is_current_status_row("Sign out"));
+    }
+
+    #[test]
+    fn be_right_back_maps_and_matches() {
+        assert_eq!(
+            TeamsStatus::from_availability("BeRightBack").unwrap(),
+            TeamsStatus::BeRightBack
+        );
+        assert!(is_choice("Be right back", TeamsStatus::BeRightBack));
+        assert!(confirms(
+            "Your profile, status Be right back",
+            TeamsStatus::BeRightBack
+        ));
+        // "be right back" must not be accepted as plain Away or Available.
+        assert!(!is_choice("Be right back", TeamsStatus::Away));
+    }
+
+    #[test]
+    fn status_message_entry_and_save_buttons() {
+        use super::matching::{is_message_save_button, is_status_message_entry};
+        assert!(is_status_message_entry("Set status message"));
+        assert!(!is_status_message_entry("Available"));
+        assert!(is_message_save_button("Done"));
+        assert!(is_message_save_button("Save"));
+        // The "Clear status message after" dropdown is not a save button.
+        assert!(!is_message_save_button("Clear status message after"));
+    }
+
+    #[test]
+    fn confirmation_accepts_calls_but_not_a_different_status() {
+        let busy = TeamsStatus::Busy;
+        assert!(confirms("Your profile, status Busy", busy));
+        assert!(confirms("Your profile, status In a call", busy));
+        assert!(!confirms("Your profile, status Available", busy));
+    }
+}

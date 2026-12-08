@@ -5,6 +5,7 @@ export const PRESENCE_OPTIONS = [
   { label:"Available", availability:"Available", activity:"Available" },
   { label:"Busy", availability:"Busy", activity:"InACall" },
   { label:"Busy — conference call", availability:"Busy", activity:"InAConferenceCall" },
+  { label:"Be right back", availability:"BeRightBack", activity:"BeRightBack" },
   { label:"Away", availability:"Away", activity:"Away" },
   { label:"Do not disturb", availability:"DoNotDisturb", activity:"Presenting" },
 ];
