@@ -176,8 +176,29 @@ mod matching {
     }
 
     /// The menu entry that opens the status-message editor.
+    /// The menu item that opens the message editor. Teams labels it "Set"
+    /// when no message exists and "Edit" when one does.
     pub fn is_status_message_entry(name: &str) -> bool {
+        let name = normalize(name);
+        name.starts_with("set status message") || name.starts_with("edit status message")
+    }
+
+    /// The entry present only when no message exists — a cleared state.
+    pub fn is_set_message_entry(name: &str) -> bool {
         normalize(name).starts_with("set status message")
+    }
+
+    /// The menu's dedicated delete entry, present only when a message exists.
+    pub fn is_message_delete_entry(name: &str) -> bool {
+        normalize(name).starts_with("delete status message")
+    }
+
+    /// A confirmation button in the delete prompt, if Teams shows one.
+    pub fn is_delete_confirm_button(name: &str) -> bool {
+        let name = normalize(name);
+        (name.starts_with("delete") && !name.contains("status message"))
+            || name.starts_with("yes")
+            || name.starts_with("remove")
     }
 
     /// Buttons that confirm the status-message editor.
@@ -186,13 +207,6 @@ mod matching {
         ["done", "save", "apply"]
             .iter()
             .any(|label| name.strip_prefix(label).is_some_and(|rest| rest.is_empty()))
-    }
-
-    /// A control that discards the current message. The "clear status message
-    /// after" duration dropdown is never one.
-    pub fn is_message_clear_button(name: &str) -> bool {
-        let name = normalize(name);
-        name.starts_with("clear") && !name.contains("after")
     }
 
     /// Whether the profile button agrees with the status just chosen. Calls and
@@ -781,6 +795,83 @@ mod platform {
         }
     }
 
+    /// Clear the message through the menu's dedicated delete entry. When no
+    /// message exists there is nothing to do — clearing is idempotent.
+    fn clear_status_message(
+        session: &Session,
+        closed: &[(IUIAutomationElement, String)],
+        menu: OpenMenu<'_>,
+    ) -> Result<()> {
+        let _ = closed;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut delete = None;
+        let mut already_clear = false;
+        while Instant::now() < deadline && delete.is_none() && !already_clear {
+            let controls = session.controls()?;
+            if let Some((entry, _)) = controls
+                .iter()
+                .find(|(_, name)| matching::is_message_delete_entry(name))
+            {
+                delete = Some(entry.clone());
+            } else if controls
+                .iter()
+                .any(|(_, name)| matching::is_set_message_entry(name))
+            {
+                already_clear = true;
+            } else {
+                std::thread::sleep(POLL);
+            }
+        }
+        if already_clear {
+            return Ok(());
+        }
+        let Some(entry) = delete else {
+            return Err(AppError::TeamsApp(
+                "Teams shows neither a delete nor a set status message entry.".into(),
+            ));
+        };
+        activate(&entry)?;
+
+        // Teams may ask for confirmation before deleting.
+        let confirm_deadline = Instant::now() + Duration::from_millis(1800);
+        while Instant::now() < confirm_deadline {
+            if let Some((button, _)) = session
+                .controls()?
+                .iter()
+                .find(|(_, name)| matching::is_delete_confirm_button(name))
+            {
+                let _ = activate(button);
+                break;
+            }
+            std::thread::sleep(POLL);
+        }
+
+        // Verify by reopening the menu: the plain "Set status message" entry
+        // must be back and the delete entry gone.
+        drop(menu);
+        std::thread::sleep(POLL);
+        let reopened = OpenMenu(&session.profile);
+        activate(&session.profile)?;
+        let verify_deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < verify_deadline {
+            let controls = session.controls()?;
+            let back = controls
+                .iter()
+                .any(|(_, name)| matching::is_set_message_entry(name));
+            let gone = !controls
+                .iter()
+                .any(|(_, name)| matching::is_message_delete_entry(name));
+            if back && gone {
+                drop(reopened);
+                return Ok(());
+            }
+            std::thread::sleep(POLL);
+        }
+        Err(AppError::TeamsApp(
+            "The status message still exists after deletion.".into(),
+        ))
+    }
+
     /// The editor popup can hold several edit controls — decoys like the
     /// duration dropdown's field must not receive the text. Focus each
     /// candidate in turn and type only when focus verifiably lands in an
@@ -850,6 +941,10 @@ mod platform {
         let closed_edits = all_teams_edits(&session.automation)?;
         let menu = OpenMenu(&session.profile);
         activate(&session.profile)?;
+        if message.is_none() {
+            return clear_status_message(&session, &closed, menu);
+        }
+
         let entry = session.wait_for_new(&closed, "the status message entry", |name| {
             matching::is_status_message_entry(name)
         })?;
@@ -861,23 +956,11 @@ mod platform {
         write_message_text(&session.automation, &edits, message.unwrap_or(""))?;
         let edit = edits.first().cloned();
 
-        // Clearing: an empty input can leave Done disabled, so prefer an
-        // explicit clear affordance when the editor offers one.
-        let mut confirmed = false;
-        if message.is_none() {
-            if let Ok(clear) = session.wait_for_new(&closed, "the clear control", |name| {
-                matching::is_message_clear_button(name)
-            }) {
-                confirmed = activate(&clear).is_ok();
-            }
-        }
-        if !confirmed {
-            // The editor's confirm button is new since before the menu opened.
-            let save = session.wait_for_new(&closed, "the editor's Done button", |name| {
-                matching::is_message_save_button(name)
-            })?;
-            activate(&save)?;
-        }
+        // The editor's confirm button is new since before the menu opened.
+        let save = session.wait_for_new(&closed, "the editor's Done button", |name| {
+            matching::is_message_save_button(name)
+        })?;
+        activate(&save)?;
 
         // Confirm the editor actually closed; a disabled save button would
         // leave it open with the message unapplied.
@@ -998,6 +1081,7 @@ mod tests {
     fn status_message_entry_and_save_buttons() {
         use super::matching::{is_message_save_button, is_status_message_entry};
         assert!(is_status_message_entry("Set status message"));
+        assert!(is_status_message_entry("Edit status message"));
         assert!(!is_status_message_entry("Available"));
         assert!(is_message_save_button("Done"));
         assert!(is_message_save_button("Save"));
