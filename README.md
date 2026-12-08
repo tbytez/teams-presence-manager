@@ -64,7 +64,7 @@ Choose a method during setup or under **Connection**.
 
 ### Teams app (Windows, no sign-in)
 
-The default for new Windows installs. The app picks your status in the Teams desktop client you are already signed in to, using Windows UI Automation. It needs no Microsoft sign-in or Graph consent, and never reads Teams tokens or simulates keyboard or mouse input.
+The default for new Windows installs. The app picks your status in the Teams desktop client you are already signed in to, using Windows UI Automation. It needs no Microsoft sign-in or Graph consent and never reads Teams tokens. Presence changes are pure accessibility automation; writing a status message types real keystrokes into Teams’ compose box (the only input Teams accepts there), but only after verifying keyboard focus is inside the editor it just opened.
 
 - Keep the Teams window open or minimized, not closed to the tray
 - Teams must use English as its display language
