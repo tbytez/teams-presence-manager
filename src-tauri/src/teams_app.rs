@@ -188,6 +188,13 @@ mod matching {
             .any(|label| name.strip_prefix(label).is_some_and(|rest| rest.is_empty()))
     }
 
+    /// A control that discards the current message. The "clear status message
+    /// after" duration dropdown is never one.
+    pub fn is_message_clear_button(name: &str) -> bool {
+        let name = normalize(name);
+        name.starts_with("clear") && !name.contains("after")
+    }
+
     /// Whether the profile button agrees with the status just chosen. Calls and
     /// meetings legitimately outrank a chosen status, so those count as applied.
     pub fn confirms(name: &str, status: TeamsStatus) -> bool {
@@ -472,51 +479,33 @@ mod platform {
             })
         }
 
-        /// Every edit control in the window, regardless of name.
-        fn edits(&self) -> Result<Vec<IUIAutomationElement>> {
-            let condition = unsafe {
-                self.automation.CreatePropertyCondition(
-                    UIA_ControlTypePropertyId,
-                    &VARIANT::from(UIA_EditControlTypeId.0),
-                )
-            }?;
-            let found = unsafe { self.root.FindAll(TreeScope_Descendants, &condition) }?;
-            let mut edits = Vec::new();
-            for index in 0..unsafe { found.Length() }? {
-                edits.push(unsafe { found.GetElement(index) }?);
-            }
-            Ok(edits)
-        }
-
-        fn contains_element(
-            &self,
-            known: &[IUIAutomationElement],
-            element: &IUIAutomationElement,
-        ) -> bool {
-            known.iter().any(|other| {
-                unsafe { self.automation.CompareElements(other, element) }
-                    .is_ok_and(|same| same.as_bool())
-            })
-        }
-
         /// Wait for an edit control that did not exist in `before` — the
         /// status-message editor is the only edit the menu ever adds.
         fn wait_for_new_edit(
             &self,
-            before: &[IUIAutomationElement],
+            before: &[(usize, Vec<IUIAutomationElement>)],
         ) -> Result<IUIAutomationElement> {
             let deadline = Instant::now() + MENU_TIMEOUT;
             loop {
-                let edits = self.edits()?;
-                if let Some(edit) = edits
-                    .iter()
-                    .find(|edit| !self.contains_element(before, edit))
-                {
-                    return Ok(edit.clone());
+                for (hwnd_key, edits) in all_teams_edits(&self.automation)? {
+                    let baseline = before
+                        .iter()
+                        .find(|(key, _)| key == &hwnd_key)
+                        .map(|(_, edits)| edits);
+                    if let Some(edit) = edits.iter().find(|edit| {
+                        baseline.is_none_or(|baseline| {
+                            !baseline.iter().any(|old| {
+                                unsafe { self.automation.CompareElements(old, *edit) }
+                                    .is_ok_and(|same| same.as_bool())
+                            })
+                        })
+                    }) {
+                        return Ok(edit.clone());
+                    }
                 }
                 if Instant::now() >= deadline {
                     return Err(AppError::TeamsApp(
-                        "The status message editor did not open — no text box appeared in Teams."
+                        "The status message editor did not open — no text box appeared in any Teams window."
                             .into(),
                     ));
                 }
@@ -566,6 +555,36 @@ mod platform {
         }
     }
 
+    /// Editable controls in every Teams window, keyed by window handle. The
+    /// status-message editor may live in the main window or a pop-out.
+    fn all_teams_edits(
+        automation: &IUIAutomation,
+    ) -> Result<Vec<(usize, Vec<IUIAutomationElement>)>> {
+        let condition = unsafe {
+            automation.CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &VARIANT::from(UIA_EditControlTypeId.0),
+            )
+        }?;
+        let mut result = Vec::new();
+        for hwnd in teams_windows()? {
+            let Ok(root) = (unsafe { automation.ElementFromHandle(hwnd) }) else {
+                continue;
+            };
+            let Ok(found) = (unsafe { root.FindAll(TreeScope_Descendants, &condition) }) else {
+                continue;
+            };
+            let mut edits = Vec::new();
+            for index in 0..unsafe { found.Length() }? {
+                if let Ok(edit) = unsafe { found.GetElement(index) } {
+                    edits.push(edit);
+                }
+            }
+            result.push((hwnd.0 as usize, edits));
+        }
+        Ok(result)
+    }
+
     fn expand_pattern(
         element: &IUIAutomationElement,
     ) -> Option<IUIAutomationExpandCollapsePattern> {
@@ -609,22 +628,58 @@ mod platform {
 
     /// Write text into an edit control through accessibility patterns.
     /// Chromium implements ValuePattern by dispatching real input events.
-    fn set_edit_text(edit: &IUIAutomationElement, text: &str) -> Result<()> {
+    /// Read back what the edit control currently holds, if anything.
+    fn edit_value(edit: &IUIAutomationElement) -> Option<String> {
         unsafe {
             if let Ok(pattern) =
                 edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             {
-                return Ok(pattern.SetValue(&BSTR::from(text))?);
-            }
-            if let Ok(pattern) = edit.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                UIA_LegacyIAccessiblePatternId,
-            ) {
-                return Ok(pattern.SetValue(&BSTR::from(text))?);
+                if let Ok(value) = pattern.CurrentValue() {
+                    return Some(value.to_string());
+                }
             }
         }
-        Err(AppError::TeamsApp(
-            "The Teams status message box does not accept text through accessibility.".into(),
-        ))
+        None
+    }
+
+    /// Write text into an edit control through accessibility patterns, then
+    /// read it back. Freshly opened editors sometimes ignore the first write,
+    /// and React only saves what its input events actually produced.
+    fn set_edit_text(edit: &IUIAutomationElement, text: &str) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            let wrote = unsafe {
+                if let Ok(pattern) =
+                    edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                {
+                    pattern.SetValue(&BSTR::from(text)).is_ok()
+                } else if let Ok(pattern) = edit
+                    .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                        UIA_LegacyIAccessiblePatternId,
+                    )
+                {
+                    pattern.SetValue(&BSTR::from(text)).is_ok()
+                } else {
+                    false
+                }
+            };
+            if wrote {
+                // Give React a beat to process the input events, then verify.
+                std::thread::sleep(Duration::from_millis(300));
+                match edit_value(edit) {
+                    Some(current) if current == text => return Ok(()),
+                    Some(_) if text.is_empty() => return Ok(()),
+                    _ => {}
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(AppError::TeamsApp(
+                    "The Teams status message box did not accept the text through accessibility."
+                        .into(),
+                ));
+            }
+            std::thread::sleep(POLL);
+        }
     }
 
     pub fn set_status_message(message: Option<&str>) -> Result<()> {
@@ -635,7 +690,7 @@ mod platform {
         std::thread::sleep(POLL);
 
         let closed = session.controls()?;
-        let closed_edits = session.edits()?;
+        let closed_edits = all_teams_edits(&session.automation)?;
         let menu = OpenMenu(&session.profile);
         activate(&session.profile)?;
         let entry = session.wait_for_new(&closed, "the status message entry", |name| {
@@ -644,13 +699,27 @@ mod platform {
         activate(&entry)?;
 
         let edit = session.wait_for_new_edit(&closed_edits)?;
+        // Let the editor finish hydrating before writing into it.
+        std::thread::sleep(Duration::from_millis(400));
         set_edit_text(&edit, message.unwrap_or(""))?;
 
-        // The editor's confirm button is new since before the menu opened.
-        let save = session.wait_for_new(&closed, "the editor's Done button", |name| {
-            matching::is_message_save_button(name)
-        })?;
-        activate(&save)?;
+        // Clearing: an empty input can leave Done disabled, so prefer an
+        // explicit clear affordance when the editor offers one.
+        let mut confirmed = false;
+        if message.is_none() {
+            if let Ok(clear) = session.wait_for_new(&closed, "the clear control", |name| {
+                matching::is_message_clear_button(name)
+            }) {
+                confirmed = activate(&clear).is_ok();
+            }
+        }
+        if !confirmed {
+            // The editor's confirm button is new since before the menu opened.
+            let save = session.wait_for_new(&closed, "the editor's Done button", |name| {
+                matching::is_message_save_button(name)
+            })?;
+            activate(&save)?;
+        }
 
         // Confirm the editor actually closed; a disabled save button would
         // leave it open with the message unapplied.
