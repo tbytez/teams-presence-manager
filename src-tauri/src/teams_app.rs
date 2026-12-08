@@ -481,27 +481,19 @@ mod platform {
 
         /// Wait for an edit control that did not exist in `before` — the
         /// status-message editor is the only edit the menu ever adds.
-        fn wait_for_new_edit(
+        fn wait_for_new_edits(
             &self,
             before: &[(usize, Vec<IUIAutomationElement>)],
-        ) -> Result<IUIAutomationElement> {
+        ) -> Result<Vec<IUIAutomationElement>> {
             let deadline = Instant::now() + MENU_TIMEOUT;
             loop {
-                for (hwnd_key, edits) in all_teams_edits(&self.automation)? {
-                    let baseline = before
-                        .iter()
-                        .find(|(key, _)| key == &hwnd_key)
-                        .map(|(_, edits)| edits);
-                    if let Some(edit) = edits.iter().find(|edit| {
-                        baseline.is_none_or(|baseline| {
-                            !baseline.iter().any(|old| {
-                                unsafe { self.automation.CompareElements(old, *edit) }
-                                    .is_ok_and(|same| same.as_bool())
-                            })
-                        })
-                    }) {
-                        return Ok(edit.clone());
-                    }
+                let fresh = self.new_edits(before)?;
+                if !fresh.is_empty() {
+                    // Let the rest of the editor render, then collect again —
+                    // the popup holds more than one edit control.
+                    std::thread::sleep(Duration::from_millis(500));
+                    let settled = self.new_edits(before)?;
+                    return Ok(if settled.is_empty() { fresh } else { settled });
                 }
                 if Instant::now() >= deadline {
                     return Err(AppError::TeamsApp(
@@ -511,6 +503,32 @@ mod platform {
                 }
                 std::thread::sleep(POLL);
             }
+        }
+
+        /// Editable controls that were not in the `before` snapshot.
+        fn new_edits(
+            &self,
+            before: &[(usize, Vec<IUIAutomationElement>)],
+        ) -> Result<Vec<IUIAutomationElement>> {
+            let mut fresh = Vec::new();
+            for (hwnd_key, edits) in all_teams_edits(&self.automation)? {
+                let baseline = before
+                    .iter()
+                    .find(|(key, _)| key == &hwnd_key)
+                    .map(|(_, edits)| edits);
+                for edit in edits {
+                    let known = baseline.is_some_and(|baseline| {
+                        baseline.iter().any(|old| {
+                            unsafe { self.automation.CompareElements(old, &edit) }
+                                .is_ok_and(|same| same.as_bool())
+                        })
+                    });
+                    if !known {
+                        fresh.push(edit);
+                    }
+                }
+            }
+            Ok(fresh)
         }
 
         /// Wait for a matching control that was NOT in `before`. Restricting the
@@ -638,33 +656,77 @@ mod platform {
                     return Some(value.to_string());
                 }
             }
+            if let Ok(pattern) = edit.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            ) {
+                if let Ok(value) = pattern.CurrentValue() {
+                    return Some(value.to_string());
+                }
+            }
         }
         None
     }
 
-    /// Write text into an edit control through accessibility patterns, then
-    /// read it back. Freshly opened editors sometimes ignore the first write,
-    /// and React only saves what its input events actually produced.
-    fn set_edit_text(edit: &IUIAutomationElement, text: &str) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(4);
+    /// Short human description of an edit control for diagnostics.
+    fn describe_edit(edit: &IUIAutomationElement) -> String {
+        unsafe {
+            let name = edit
+                .CurrentName()
+                .map(|text| text.to_string())
+                .unwrap_or_default();
+            let id = edit
+                .CurrentAutomationId()
+                .map(|text| text.to_string())
+                .unwrap_or_default();
+            let clip = |text: &str| text.chars().take(40).collect::<String>();
+            format!("name='{}' id='{}'", clip(&name), clip(&id))
+        }
+    }
+
+    /// Whether the control reports itself read-only through ValuePattern.
+    fn edit_read_only(edit: &IUIAutomationElement) -> Option<bool> {
+        unsafe {
+            edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .ok()
+                .and_then(|pattern| pattern.CurrentIsReadOnly().ok())
+                .map(|flag| flag.as_bool())
+        }
+    }
+
+    /// Try writing into one edit control and verifying the write. Returns a
+    /// diagnostic note on failure rather than an app error.
+    fn try_edit_write(edit: &IUIAutomationElement, text: &str) -> std::result::Result<(), String> {
+        let has_value = unsafe {
+            edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .is_ok()
+        };
+        let has_legacy = unsafe {
+            edit.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            )
+            .is_ok()
+        };
+        if !has_value && !has_legacy {
+            return Err("exposes no text-writing pattern".to_string());
+        }
+        let deadline = Instant::now() + Duration::from_millis(1600);
         loop {
             let wrote = unsafe {
-                if let Ok(pattern) =
-                    edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                {
-                    pattern.SetValue(&BSTR::from(text)).is_ok()
-                } else if let Ok(pattern) = edit
-                    .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                        UIA_LegacyIAccessiblePatternId,
-                    )
-                {
+                if has_value {
+                    let pattern = edit
+                        .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                        .expect("checked above");
                     pattern.SetValue(&BSTR::from(text)).is_ok()
                 } else {
-                    false
+                    let pattern = edit
+                        .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                            UIA_LegacyIAccessiblePatternId,
+                        )
+                        .expect("checked above");
+                    pattern.SetValue(&BSTR::from(text)).is_ok()
                 }
             };
             if wrote {
-                // Give React a beat to process the input events, then verify.
                 std::thread::sleep(Duration::from_millis(300));
                 match edit_value(edit) {
                     Some(current) if current == text => return Ok(()),
@@ -673,13 +735,39 @@ mod platform {
                 }
             }
             if Instant::now() >= deadline {
-                return Err(AppError::TeamsApp(
-                    "The Teams status message box did not accept the text through accessibility."
-                        .into(),
+                return Err(format!(
+                    "write never stuck (value-pattern: {has_value}, legacy: {has_legacy})"
                 ));
             }
             std::thread::sleep(POLL);
         }
+    }
+
+    /// The editor popup can hold several edit controls — decoys like the
+    /// duration dropdown's field reject writes. Try each until one verifiably
+    /// accepts the text, and describe every candidate if none do.
+    fn write_message_text(edits: &[IUIAutomationElement], text: &str) -> Result<()> {
+        let mut notes = Vec::new();
+        for edit in edits {
+            let description = describe_edit(edit);
+            if edit_read_only(edit) == Some(true) {
+                notes.push(format!("({description}) read-only, skipped"));
+                continue;
+            }
+            let _ = unsafe { edit.SetFocus() };
+            match try_edit_write(edit, text) {
+                Ok(()) => return Ok(()),
+                Err(note) => notes.push(format!("({description}) {note}")),
+            }
+        }
+        Err(AppError::TeamsApp(format!(
+            "The Teams status message box did not accept the text through accessibility. Edit controls tried: {}",
+            if notes.is_empty() {
+                "none found".to_string()
+            } else {
+                notes.join(" | ")
+            }
+        )))
     }
 
     pub fn set_status_message(message: Option<&str>) -> Result<()> {
@@ -698,10 +786,11 @@ mod platform {
         })?;
         activate(&entry)?;
 
-        let edit = session.wait_for_new_edit(&closed_edits)?;
+        let edits = session.wait_for_new_edits(&closed_edits)?;
         // Let the editor finish hydrating before writing into it.
         std::thread::sleep(Duration::from_millis(400));
-        set_edit_text(&edit, message.unwrap_or(""))?;
+        write_message_text(&edits, message.unwrap_or(""))?;
+        let edit = edits.first().cloned();
 
         // Clearing: an empty input can leave Done disabled, so prefer an
         // explicit clear affordance when the editor offers one.
@@ -726,7 +815,11 @@ mod platform {
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
             std::thread::sleep(POLL);
-            if unsafe { edit.CurrentName() }.is_err() {
+            let gone = match &edit {
+                Some(edit) => unsafe { edit.CurrentName() }.is_err(),
+                None => session.new_edits(&closed_edits)?.is_empty(),
+            };
+            if gone {
                 drop(menu);
                 return Ok(());
             }
