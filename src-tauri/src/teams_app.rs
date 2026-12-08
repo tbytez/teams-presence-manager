@@ -256,6 +256,10 @@ mod platform {
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::*;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DELETE,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_SHOWMINNOACTIVE,
         SW_SHOWNOACTIVATE, ShowWindow,
@@ -693,60 +697,99 @@ mod platform {
         }
     }
 
-    /// Try writing into one edit control and verifying the write. Returns a
-    /// diagnostic note on failure rather than an app error.
-    fn try_edit_write(edit: &IUIAutomationElement, text: &str) -> std::result::Result<(), String> {
-        let has_value = unsafe {
-            edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                .is_ok()
-        };
-        let has_legacy = unsafe {
-            edit.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                UIA_LegacyIAccessiblePatternId,
-            )
-            .is_ok()
-        };
-        if !has_value && !has_legacy {
-            return Err("exposes no text-writing pattern".to_string());
+    /// A key event carrying a Unicode code unit, for characters.
+    fn unicode_event(unit: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0),
+                    wScan: unit,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
         }
-        let deadline = Instant::now() + Duration::from_millis(1600);
-        loop {
-            let wrote = unsafe {
-                if has_value {
-                    let pattern = edit
-                        .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                        .expect("checked above");
-                    pattern.SetValue(&BSTR::from(text)).is_ok()
-                } else {
-                    let pattern = edit
-                        .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                            UIA_LegacyIAccessiblePatternId,
-                        )
-                        .expect("checked above");
-                    pattern.SetValue(&BSTR::from(text)).is_ok()
+    }
+
+    /// A virtual-key event, for Ctrl, Delete and the like.
+    fn key_event(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    /// Replace the focused editable content with `text`: select all, then
+    /// type the replacement (or press Delete when clearing). Every character
+    /// goes through SendInput as a real key event — the only mechanism React
+    /// consistently acknowledges. Batching keeps user input from
+    /// interleaving mid-message.
+    fn type_replacement(text: &str) -> Result<()> {
+        let up = KEYEVENTF_KEYUP;
+        let mut events = vec![
+            key_event(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+            key_event(VK_A, KEYBD_EVENT_FLAGS(0)),
+            key_event(VK_A, up),
+            key_event(VK_CONTROL, up),
+        ];
+        if text.is_empty() {
+            events.push(key_event(VK_DELETE, KEYBD_EVENT_FLAGS(0)));
+            events.push(key_event(VK_DELETE, up));
+        } else {
+            let mut buffer = [0u16; 2];
+            for character in text.chars() {
+                for unit in character.encode_utf16(&mut buffer) {
+                    events.push(unicode_event(*unit, KEYEVENTF_UNICODE));
+                    events.push(unicode_event(*unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
                 }
+            }
+        }
+        let sent = unsafe { SendInput(&events, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != events.len() {
+            return Err(AppError::TeamsApp(
+                "Windows did not accept the simulated keystrokes.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether keyboard focus is on this edit control or at least some edit.
+    fn focus_is_editable(automation: &IUIAutomation, edit: &IUIAutomationElement) -> bool {
+        unsafe {
+            let Ok(focused) = automation.GetFocusedElement() else {
+                return false;
             };
-            if wrote {
-                std::thread::sleep(Duration::from_millis(300));
-                match edit_value(edit) {
-                    Some(current) if current == text => return Ok(()),
-                    Some(_) if text.is_empty() => return Ok(()),
-                    _ => {}
-                }
+            if automation
+                .CompareElements(edit, &focused)
+                .is_ok_and(|same| same.as_bool())
+            {
+                return true;
             }
-            if Instant::now() >= deadline {
-                return Err(format!(
-                    "write never stuck (value-pattern: {has_value}, legacy: {has_legacy})"
-                ));
-            }
-            std::thread::sleep(POLL);
+            focused
+                .CurrentControlType()
+                .is_ok_and(|kind| kind == UIA_EditControlTypeId)
         }
     }
 
     /// The editor popup can hold several edit controls — decoys like the
-    /// duration dropdown's field reject writes. Try each until one verifiably
-    /// accepts the text, and describe every candidate if none do.
-    fn write_message_text(edits: &[IUIAutomationElement], text: &str) -> Result<()> {
+    /// duration dropdown's field must not receive the text. Focus each
+    /// candidate in turn and type only when focus verifiably lands in an
+    /// editable control; keystrokes can never leak into another window.
+    fn write_message_text(
+        automation: &IUIAutomation,
+        edits: &[IUIAutomationElement],
+        text: &str,
+    ) -> Result<()> {
         let mut notes = Vec::new();
         for edit in edits {
             let description = describe_edit(edit);
@@ -754,14 +797,40 @@ mod platform {
                 notes.push(format!("({description}) read-only, skipped"));
                 continue;
             }
-            let _ = unsafe { edit.SetFocus() };
-            match try_edit_write(edit, text) {
-                Ok(()) => return Ok(()),
-                Err(note) => notes.push(format!("({description}) {note}")),
+            if unsafe { edit.SetFocus() }.is_err() {
+                notes.push(format!("({description}) could not be focused"));
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            if !focus_is_editable(automation, edit) {
+                notes.push(format!("({description}) focus did not land in it"));
+                continue;
+            }
+            if let Err(error) = type_replacement(text) {
+                notes.push(format!("({description}) {error}"));
+                continue;
+            }
+            // Real input events make React commit the text; the readback
+            // should now reflect it.
+            std::thread::sleep(Duration::from_millis(350));
+            match edit_value(edit) {
+                Some(current) if current == text => return Ok(()),
+                _ if text.is_empty() => return Ok(()),
+                Some(current) => {
+                    notes.push(format!(
+                        "({description}) typed, but the box still shows '{}'",
+                        current.chars().take(30).collect::<String>()
+                    ));
+                }
+                None => {
+                    notes.push(format!(
+                        "({description}) typed, but the value is unreadable"
+                    ));
+                }
             }
         }
         Err(AppError::TeamsApp(format!(
-            "The Teams status message box did not accept the text through accessibility. Edit controls tried: {}",
+            "The Teams status message box did not accept the text. Edit controls tried: {}",
             if notes.is_empty() {
                 "none found".to_string()
             } else {
@@ -789,7 +858,7 @@ mod platform {
         let edits = session.wait_for_new_edits(&closed_edits)?;
         // Let the editor finish hydrating before writing into it.
         std::thread::sleep(Duration::from_millis(400));
-        write_message_text(&edits, message.unwrap_or(""))?;
+        write_message_text(&session.automation, &edits, message.unwrap_or(""))?;
         let edit = edits.first().cloned();
 
         // Clearing: an empty input can leave Done disabled, so prefer an
