@@ -262,7 +262,11 @@ pub fn refresh_tray(app: &AppHandle) {
     } else if !settings.scheduler_enabled {
         ((82, 82, 91), true) // dark gray: automation off
     } else {
-        match runtime.active_availability.as_deref() {
+        match runtime
+            .active_availability
+            .as_deref()
+            .or(runtime.live_availability.as_deref())
+        {
             Some("Available") => ((34, 197, 94), true),
             Some("Busy") => ((239, 68, 68), true),
             Some("DoNotDisturb") => ((168, 85, 247), true),

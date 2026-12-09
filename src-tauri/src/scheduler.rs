@@ -32,6 +32,10 @@ pub struct RuntimeState {
     pub active_label: Option<String>,
     pub active_until: Option<DateTime<Utc>>,
     pub active_availability: Option<String>,
+    #[serde(default)]
+    pub live_availability: Option<String>,
+    #[serde(default)]
+    pub last_live_read: Option<DateTime<Utc>>,
     pub active_activity: Option<String>,
     pub last_error: Option<String>,
     pub last_error_at: Option<DateTime<Utc>>,
@@ -233,6 +237,19 @@ pub async fn scheduler_tick(app: &AppHandle) {
         return;
     }
 
+    // Reflect what Teams actually shows in the tray, at most once a minute —
+    // the read can briefly un-minimize the Teams window.
+    if settings.presence_backend == PresenceBackend::TeamsApp
+        && runtime
+            .last_live_read
+            .is_none_or(|at| now - at >= Duration::minutes(1))
+    {
+        if let Ok(info) = teams_app::read_presence().await {
+            runtime.live_availability = info.availability;
+        }
+        runtime.last_live_read = Some(now);
+    }
+
     let desired = match active_window(&settings, now) {
         Ok(active) => active.or_else(|| outside_schedule_window(&settings, now)),
         Err(error) => {
@@ -374,7 +391,16 @@ async fn apply_window_presence(
     runtime: &mut RuntimeState,
 ) -> Result<()> {
     if settings.presence_backend == PresenceBackend::TeamsApp {
-        teams_app::set_status(TeamsStatus::from_availability(&window.availability)?).await?;
+        // When Teams already shows the target availability — the user may be
+        // busy in a call — re-writing it only flickers the menu for nothing.
+        let already = teams_app::read_presence()
+            .await
+            .ok()
+            .and_then(|info| info.availability)
+            .is_some_and(|live| live == window.availability);
+        if !already {
+            teams_app::set_status(TeamsStatus::from_availability(&window.availability)?).await?;
+        }
         if let Some(message) = &message {
             if runtime.last_applied_message.as_ref() != Some(message) {
                 teams_app::set_status_message(Some(message)).await?;
