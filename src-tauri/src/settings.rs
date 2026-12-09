@@ -58,6 +58,13 @@ pub struct AppSettings {
     pub prayer: PrayerSettings,
     /// False until the user finishes or skips the first-run setup wizard.
     pub onboarding_completed: bool,
+    /// Tick Teams' "show when people message me" box when writing messages.
+    #[serde(default = "default_true")]
+    pub show_message_when_messaged: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -81,6 +88,7 @@ impl Default for AppSettings {
             fixed_rules: vec![FixedRule::example()],
             prayer: PrayerSettings::default(),
             onboarding_completed: false,
+            show_message_when_messaged: true,
         }
     }
 }

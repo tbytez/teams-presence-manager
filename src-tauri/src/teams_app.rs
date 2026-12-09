@@ -57,12 +57,12 @@ pub async fn set_status(status: TeamsStatus) -> Result<()> {
 
 /// Set or clear the Teams status message through the profile menu dialog.
 /// `None` or an empty string clears the current message.
-pub async fn set_status_message(message: Option<&str>) -> Result<()> {
+pub async fn set_status_message(message: Option<&str>, show_when_messaged: bool) -> Result<()> {
     let message = message
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(|text| text.chars().take(280).collect::<String>());
-    run_blocking(move || platform::set_status_message(message.as_deref())).await
+    run_blocking(move || platform::set_status_message(message.as_deref(), show_when_messaged)).await
 }
 
 /// Read the status shown on the Teams profile button, without opening anything.
@@ -250,7 +250,7 @@ mod platform {
         unsupported()
     }
 
-    pub fn set_status_message(_message: Option<&str>) -> Result<()> {
+    pub fn set_status_message(_message: Option<&str>, _show_when_messaged: bool) -> Result<()> {
         unsupported()
     }
 }
@@ -280,7 +280,7 @@ mod platform {
     };
     use windows::core::{BOOL, BSTR, PWSTR};
 
-    use super::{TeamsStatus, matching};
+    use super::{TeamsStatus, matching, normalize};
     use crate::error::{AppError, Result};
 
     const PROFILE_BUTTON_ID: &str = "idna-me-control-avatar-trigger";
@@ -872,6 +872,100 @@ mod platform {
         ))
     }
 
+    /// Checkbox controls in the main window that were not in the snapshot.
+    fn new_checkboxes(
+        session: &Session,
+        before: &[(IUIAutomationElement, String)],
+    ) -> Result<Vec<(IUIAutomationElement, String)>> {
+        let condition = unsafe {
+            session.automation.CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &VARIANT::from(UIA_CheckBoxControlTypeId.0),
+            )
+        }?;
+        let found = unsafe {
+            session
+                .root
+                .FindAll(TreeScope_Descendants, &condition)
+        }?;
+        let mut boxes = Vec::new();
+        for index in 0..unsafe { found.Length() }? {
+            let element = unsafe { found.GetElement(index) }?;
+            let known = before.iter().any(|(old, _)| {
+                unsafe { session.automation.CompareElements(old, &element) }
+                    .is_ok_and(|same| same.as_bool())
+            });
+            if !known {
+                let name = unsafe { element.CurrentName() }
+                    .map(|text| text.to_string())
+                    .unwrap_or_default();
+                boxes.push((element, name));
+            }
+        }
+        Ok(boxes)
+    }
+
+    /// Tick the editor's "show when people message me" checkbox. Teams
+    /// remembers its state, so an already-checked box is left alone.
+    fn ensure_show_when_messaged(
+        session: &Session,
+        before: &[(IUIAutomationElement, String)],
+    ) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let boxes = loop {
+            let boxes = new_checkboxes(session, before)?;
+            if !boxes.is_empty() || Instant::now() >= deadline {
+                break boxes;
+            }
+            std::thread::sleep(POLL);
+        };
+        if boxes.is_empty() {
+            return Err(AppError::TeamsApp(
+                "The status message editor shows no visibility checkbox.".into(),
+            ));
+        }
+        // Prefer the exact label; fall back to the only checkbox present.
+        let (checkbox, label) = boxes
+            .iter()
+            .find(|(_, name)| normalize(name).contains("show when people message me"))
+            .or(if boxes.len() == 1 { boxes.first() } else { None })
+            .ok_or_else(|| {
+                AppError::TeamsApp(format!(
+                    "Could not identify the visibility checkbox among: {}",
+                    boxes
+                        .iter()
+                        .map(|(_, name)| format!("'{name}'"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })?;
+        let _ = label;
+        let toggle: IUIAutomationTogglePattern = unsafe {
+            checkbox
+                .GetCurrentPatternAs(UIA_TogglePatternId)
+                .map_err(|_| {
+                    AppError::TeamsApp(
+                        "The visibility checkbox does not expose a toggle control.".into(),
+                    )
+                })?
+        };
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let state = unsafe { toggle.CurrentToggleState() }
+                .unwrap_or(ToggleState_Off);
+            if state == ToggleState_On {
+                return Ok(());
+            }
+            let _ = unsafe { toggle.Toggle() };
+            std::thread::sleep(Duration::from_millis(250));
+            if Instant::now() >= deadline {
+                return Err(AppError::TeamsApp(
+                    "The visibility checkbox could not be switched on.".into(),
+                ));
+            }
+        }
+    }
+
     /// The editor popup can hold several edit controls — decoys like the
     /// duration dropdown's field must not receive the text. Focus each
     /// candidate in turn and type only when focus verifiably lands in an
@@ -930,7 +1024,7 @@ mod platform {
         )))
     }
 
-    pub fn set_status_message(message: Option<&str>) -> Result<()> {
+    pub fn set_status_message(message: Option<&str>, show_when_messaged: bool) -> Result<()> {
         let _com = ComGuard::new()?;
         let session = Session::open()?;
         // If the user already has the menu open, start from a closed one.
@@ -955,6 +1049,10 @@ mod platform {
         std::thread::sleep(Duration::from_millis(400));
         write_message_text(&session.automation, &edits, message.unwrap_or(""))?;
         let edit = edits.first().cloned();
+
+        if show_when_messaged {
+            ensure_show_when_messaged(&session, &closed)?;
+        }
 
         // The editor's confirm button is new since before the menu opened.
         let save = session.wait_for_new(&closed, "the editor's Done button", |name| {

@@ -403,10 +403,10 @@ async fn apply_window_presence(
         }
         if let Some(message) = &message {
             if runtime.last_applied_message.as_ref() != Some(message) {
-                teams_app::set_status_message(Some(message)).await?;
+                teams_app::set_status_message(Some(message), settings.show_message_when_messaged).await?;
             }
         } else if runtime.last_applied_message.is_some() {
-            teams_app::set_status_message(None).await?;
+            teams_app::set_status_message(None, false).await?;
         }
         runtime.last_applied_key = Some(fingerprint.to_string());
         runtime.last_applied_message = message;
@@ -469,7 +469,7 @@ pub async fn clear_published_presence(
     if settings.presence_backend == PresenceBackend::TeamsApp {
         teams_app::set_status(TeamsStatus::Reset).await?;
         if clear_message {
-            teams_app::set_status_message(None).await?;
+            teams_app::set_status_message(None, false).await?;
         }
         return Ok(());
     }
@@ -872,7 +872,7 @@ pub async fn apply_manual_presence(
         if uses_teams_app {
             teams_app::set_status(TeamsStatus::from_availability(availability)?).await?;
             if let Some(message) = manual_message.as_deref() {
-                teams_app::set_status_message(Some(message)).await?;
+                teams_app::set_status_message(Some(message), settings.show_message_when_messaged).await?;
             }
             return Ok(None);
         }
