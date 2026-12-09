@@ -266,7 +266,7 @@ pub fn refresh_tray(app: &AppHandle) {
             Some("Available") => ((34, 197, 94), true),
             Some("Busy") => ((239, 68, 68), true),
             Some("DoNotDisturb") => ((168, 85, 247), true),
-            Some("Away") => ((234, 179, 8), true),
+            Some("Away") | Some("BeRightBack") => ((234, 179, 8), true),
             _ => ((113, 113, 122), true), // idle zinc
         }
     };

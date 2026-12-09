@@ -1,6 +1,6 @@
 [package]
 name = "teams-presence-manager"
-version = "0.2.0"
+version = "0.2.1"
 description = "Microsoft Teams presence manager and scheduler"
 authors = ["Tarek"]
 edition = "2024"
