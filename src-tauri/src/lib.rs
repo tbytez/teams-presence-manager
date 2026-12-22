@@ -7,6 +7,7 @@ mod settings;
 mod state;
 mod storage;
 mod teams_app;
+mod teams_log;
 mod tray;
 mod updater;
 
@@ -212,7 +213,7 @@ async fn refresh_presence(app: AppHandle) -> CommandResult<PresenceInfo> {
         state.settings.lock().unwrap().clone()
     };
     if settings.presence_backend == PresenceBackend::TeamsApp {
-        return command_error(teams_app::read_presence().await);
+        return command_error(teams_app::read_presence().await.map(|(info, _)| info));
     }
     let client = command_error(graph_client_for_app(&app, &settings).await)?;
     command_error(client.presence().await)
@@ -367,7 +368,7 @@ async fn get_dashboard(app: AppHandle) -> Dashboard {
             .get_webview_window("main")
             .is_some_and(|window| window.is_visible().unwrap_or(false));
         if visible {
-            match teams_app::read_presence().await {
+            match teams_app::read_presence().await.map(|(info, _)| info) {
                 Ok(value) => presence = Some(value),
                 Err(error) => presence_error = Some(error.user_message()),
             }

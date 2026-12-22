@@ -73,6 +73,7 @@ The default for new Windows installs. The app picks your status in the Teams des
 
 - Keep the Teams window open or minimized, not closed to the tray
 - Teams must use English as its display language
+- To see your current status, the app reads the status and call lines in Teams’ own log files on your PC; nothing from them is stored or sent anywhere. If the log is missing, quiet for 10 minutes, or covers two accounts, it reads the Teams window instead, which can briefly un-minimize it
 - The profile menu opens briefly at each scheduled change; a status you pick yourself mid-window is left alone
 - Status messages are set through the same menu automation, but do not expire on their own — the app updates or clears them at each change
 - Teams can still show Away when the PC is idle or locked

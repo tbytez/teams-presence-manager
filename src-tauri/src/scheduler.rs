@@ -22,9 +22,13 @@ use crate::tray;
 const SCHEDULER_TICK_SECONDS: u64 = 15;
 const UPCOMING_DAYS: i64 = 3;
 const FAILURE_NOTIFY_THRESHOLD: u32 = 3;
-/// How often to look whether a busy user is free again. Reading the Teams app
-/// can briefly un-minimize its window, so this stays well above the tick rate.
+/// How often to look whether a busy user is free again. Without a usable log
+/// this reads the Teams window, which can briefly un-minimize it, so it stays
+/// well above the tick rate.
 const BUSY_RECHECK_SECONDS: i64 = 60;
+/// While waiting on the log's word alone, how often to check the window too,
+/// so a status the log missed cannot hold a change back indefinitely.
+const BUSY_CONFIRM_MINUTES: i64 = 15;
 /// Hold key for handing presence back to Teams, as opposed to a window write.
 const CLEANUP_HOLD_KEY: &str = "cleanup";
 
@@ -36,6 +40,9 @@ pub struct BusyHold {
     pub key: String,
     pub availability: String,
     pub checked_at: DateTime<Utc>,
+    /// Last time this was seen in the Teams window (or since the hold began).
+    #[serde(default)]
+    pub confirmed_at: DateTime<Utc>,
 }
 
 enum BusyCheck {
@@ -263,16 +270,16 @@ pub async fn scheduler_tick(app: &AppHandle) {
     }
 
     // Reflect what Teams actually shows in the tray, at most once a minute —
-    // the read can briefly un-minimize the Teams window.
+    // without a usable log the read can briefly un-minimize the Teams window.
     let mut fresh_read = None;
     if settings.presence_backend == PresenceBackend::TeamsApp
         && runtime
             .last_live_read
             .is_none_or(|at| now - at >= Duration::minutes(1))
     {
-        if let Ok(info) = teams_app::read_presence().await {
-            runtime.live_availability = info.availability.clone();
-            fresh_read = Some(info);
+        if let Ok(read) = teams_app::read_presence().await {
+            runtime.live_availability = read.0.availability.clone();
+            fresh_read = Some(read);
         }
         runtime.last_live_read = Some(now);
     }
@@ -475,7 +482,7 @@ async fn check_busy(
     runtime: &mut RuntimeState,
     key: &str,
     now: DateTime<Utc>,
-    fresh_read: Option<PresenceInfo>,
+    fresh_read: Option<(PresenceInfo, bool)>,
 ) -> Result<BusyCheck> {
     if fresh_read.is_none()
         && let Some(hold) = &runtime.busy_hold
@@ -484,22 +491,36 @@ async fn check_busy(
     {
         return Ok(BusyCheck::Hold(hold.availability.clone()));
     }
+    let held_since_confirmed = runtime
+        .busy_hold
+        .as_ref()
+        .filter(|hold| hold.key == key)
+        .map(|hold| hold.confirmed_at);
+    let confirm_due =
+        held_since_confirmed.is_some_and(|at| now - at >= Duration::minutes(BUSY_CONFIRM_MINUTES));
     // An unreadable status is an error, not permission to overwrite it.
-    let live = match fresh_read {
-        Some(info) => info,
+    let (live, from_window) = match fresh_read {
+        Some(read) => read,
         None if settings.presence_backend == PresenceBackend::TeamsApp => {
-            let info = teams_app::read_presence().await?;
-            runtime.live_availability = info.availability.clone();
-            runtime.last_live_read = Some(now);
-            info
+            teams_app::read_presence().await?
         }
         None => {
-            graph_client_for_app(app, settings)
-                .await?
-                .presence()
-                .await?
+            let client = graph_client_for_app(app, settings).await?;
+            (client.presence().await?, true)
         }
     };
+    // The log is good enough to keep waiting, but not to overwrite a status:
+    // the write opens the window anyway, so look there first.
+    let (live, confirmed) =
+        if from_window || (user_is_busy(settings, runtime, &live) && !confirm_due) {
+            (live, from_window)
+        } else {
+            (teams_app::read_window_presence().await?, true)
+        };
+    if settings.presence_backend == PresenceBackend::TeamsApp {
+        runtime.live_availability = live.availability.clone();
+        runtime.last_live_read = Some(now);
+    }
     if !user_is_busy(settings, runtime, &live) {
         runtime.busy_hold = None;
         return Ok(BusyCheck::Free(live));
@@ -519,6 +540,7 @@ async fn check_busy(
         key: key.to_string(),
         availability: availability.clone(),
         checked_at: now,
+        confirmed_at: held_since_confirmed.filter(|_| !confirmed).unwrap_or(now),
     });
     Ok(BusyCheck::Hold(availability))
 }
@@ -531,7 +553,7 @@ async fn cleanup_unless_busy(
     settings: &AppSettings,
     runtime: &mut RuntimeState,
     now: DateTime<Utc>,
-    fresh_read: Option<PresenceInfo>,
+    fresh_read: Option<(PresenceInfo, bool)>,
 ) -> Result<bool> {
     let has_changes = runtime.last_applied_key.is_some() || runtime.last_applied_message.is_some();
     if has_changes

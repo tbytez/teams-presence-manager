@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use crate::error::{AppError, Result};
 use crate::graph::PresenceInfo;
+use crate::teams_log;
 
 /// Only one menu interaction may run at a time.
 static UI_LOCK: Mutex<()> = Mutex::new(());
@@ -65,8 +66,21 @@ pub async fn set_status_message(message: Option<&str>, show_when_messaged: bool)
     run_blocking(move || platform::set_status_message(message.as_deref(), show_when_messaged)).await
 }
 
-/// Read the status shown on the Teams profile button, without opening anything.
-pub async fn read_presence() -> Result<PresenceInfo> {
+/// The current status, from Teams' log when possible. Safe to call often.
+/// The flag is true when the answer came from the window itself.
+pub async fn read_presence() -> Result<(PresenceInfo, bool)> {
+    let logged = tauri::async_runtime::spawn_blocking(teams_log::read_presence)
+        .await
+        .map_err(|error| AppError::Internal(format!("Reading the Teams log failed: {error}")))?;
+    match logged {
+        Some(info) => Ok((info, false)),
+        None => Ok((read_window_presence().await?, true)),
+    }
+}
+
+/// Read the status shown on the Teams profile button. Opens no menu, but can
+/// briefly un-minimize the window.
+pub async fn read_window_presence() -> Result<PresenceInfo> {
     let name = run_blocking(platform::read_profile_name).await?;
     let (availability, activity) = status_from_name(&name).ok_or_else(|| {
         AppError::TeamsApp(
