@@ -6,9 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Sign updater artifacts (.app.tar.gz.sig) with the minisign key, see
-# package-windows.sh for key generation.
-if [ -f "$HOME/.tauri/teams-presence-manager.key" ]; then
-  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/teams-presence-manager.key"
+# signing-env.sh for key setup.
+source scripts/signing-env.sh
+if [ -f "$SIGNING_KEY" ]; then
+  export TAURI_SIGNING_PRIVATE_KEY="$SIGNING_KEY"
 fi
 
 npm run tauri build -- --bundles app
