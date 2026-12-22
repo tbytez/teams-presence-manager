@@ -1,6 +1,6 @@
 [package]
 name = "teams-presence-manager"
-version = "0.2.7"
+version = "0.2.8"
 description = "Microsoft Teams presence manager and scheduler"
 authors = ["Tarek"]
 edition = "2024"
@@ -38,6 +38,7 @@ tauri-plugin-autostart = "2.7.0"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = "2.14.1"
 semver = { version = "1", features = ["serde"] }
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
