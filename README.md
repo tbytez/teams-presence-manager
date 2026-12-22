@@ -116,7 +116,7 @@ After editing the icon source (`app-icon.png`): `npx tauri icon app-icon.png`
 - `./scripts/package-macos.sh` — `.app` + DMG
 - `./scripts/release.sh` — builds both platforms, signs updater artifacts, publishes a GitHub release; running instances self-update within 4 hours. To ship: bump `version` in `tauri.conf.json` **and** `Cargo.toml`, commit, push, run the script
 
-Auto-update verification uses a minisign key compiled into the app — updates stay trustworthy even though binaries aren't Authenticode-signed. The private key lives at `~/.tauri/teams-presence-manager.key` (never committed; **back it up** — losing it means installs can never update again).
+Auto-update verification uses a minisign key compiled into the app — updates stay trustworthy even though binaries aren't Authenticode-signed. The private key lives at `~/.tauri/teams-presence-manager.key` (never committed) and its password in the macOS Keychain (see `scripts/signing-env.sh`; **back up both** — losing either means installs can never update again).
 
 For corporate signing (SmartScreen/AppLocker), `osslsigncode` signs Windows binaries on macOS — wire a `sign_command` into `tauri.conf.json` with a PFX certificate and a timestamp server.
 

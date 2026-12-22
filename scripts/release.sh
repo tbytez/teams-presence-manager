@@ -4,7 +4,8 @@
 #
 # Prerequisites:
 #   - gh CLI authenticated (repo + workflow scopes)
-#   - minisign key at ~/.tauri/teams-presence-manager.key (see package-windows.sh)
+#   - minisign key at ~/.tauri/teams-presence-manager.key and its password in the
+#     Keychain (see signing-env.sh)
 #   - the packaging toolchains from package-windows.sh / package-macos.sh
 #
 # Usage: ./scripts/release.sh [notes-file]
@@ -18,6 +19,7 @@ TAG="v$VERSION"
 # be committed and pushed (on any branch) for GitHub to accept it.
 COMMIT=$(git rev-parse HEAD)
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "error: uncommitted changes"; exit 1; }
+source scripts/signing-env.sh
 echo "==> Building v$VERSION artifacts"
 
 ./scripts/package-windows.sh
@@ -49,8 +51,8 @@ PORTABLE="src-tauri/target/x86_64-pc-windows-msvc/release/teams-presence-manager
 PORTABLE_ASSET="$STAGING/Teams.Presence.Manager_${VERSION}_x64-portable.exe"
 cp "$PORTABLE" "$PORTABLE_ASSET"
 # Portable copies update by swapping this file in, so it needs a signature too.
-npx tauri signer sign -f "$HOME/.tauri/teams-presence-manager.key" \
-  -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" "$PORTABLE_ASSET" >/dev/null
+# The password comes from the environment, see signing-env.sh.
+npx tauri signer sign -f "$SIGNING_KEY" "$PORTABLE_ASSET" >/dev/null
 
 echo "==> Generating latest.json"
 python3 - "$STAGING" "$VERSION" "$REPO" "$TAG" <<'PYEOF'

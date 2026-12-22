@@ -24,10 +24,11 @@ done
 export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/lld/bin:$PATH"
 
 # Update signing: signs the updater artifacts (.sig) with the minisign key so
-# the in-app updater can cryptographically verify downloads. Generate once with:
-#   npx tauri signer generate -w ~/.tauri/teams-presence-manager.key --ci -p ""
-if [ -f "$HOME/.tauri/teams-presence-manager.key" ]; then
-  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/teams-presence-manager.key"
+# the in-app updater can cryptographically verify downloads. Key setup is described
+# in signing-env.sh.
+source scripts/signing-env.sh
+if [ -f "$SIGNING_KEY" ]; then
+  export TAURI_SIGNING_PRIVATE_KEY="$SIGNING_KEY"
 fi
 
 npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis "$@"
