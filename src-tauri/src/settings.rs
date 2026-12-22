@@ -140,7 +140,7 @@ impl FixedRule {
             id: Uuid::new_v4().to_string(),
             enabled: false,
             name: "Example: work hours".to_string(),
-            status_message: Some("Working — back around {end}".to_string()),
+            status_message: Some("Working, back around {end}".to_string()),
             ..Self::default()
         }
     }
@@ -207,7 +207,7 @@ impl Default for PrayerAutomation {
             duration_minutes: 25,
             availability: "DoNotDisturb".to_string(),
             activity: "Presenting".to_string(),
-            status_message: Some("{prayer} prayer — back around {end}".to_string()),
+            status_message: Some("{prayer} prayer, back around {end}".to_string()),
             priority: 80,
         }
     }
@@ -228,7 +228,7 @@ fn default_prayer_automation() -> Vec<PrayerAutomation> {
                 "sunrise" => {
                     item.enabled = false;
                     item.duration_minutes = 15;
-                    item.status_message = Some("Sunrise — back around {end}".to_string());
+                    item.status_message = Some("Sunrise, back around {end}".to_string());
                 }
                 "dhuhr" => {
                     item.duration_minutes = 30;
@@ -505,10 +505,24 @@ fn normalize_days(days: &[String]) -> Vec<String> {
     output
 }
 
+/// Built-in messages as earlier versions saved them, joined by an em dash.
+const DASHED_DEFAULTS: [&str; 5] = [
+    "Working \u{2014} back around {end}",
+    "Lunch \u{2014} back around {end}",
+    "Focus time \u{2014} back around {end}",
+    "Sunrise \u{2014} back around {end}",
+    "{prayer} prayer \u{2014} back around {end}",
+];
+
+/// Trims a message and moves untouched built-in ones to their current wording.
+/// Messages people wrote themselves are never reworded.
 fn normalize_optional_message(message: Option<String>) -> Option<String> {
     message.and_then(|value| {
-        let trimmed = value.trim().to_string();
-        (!trimmed.is_empty()).then_some(trimmed)
+        let trimmed = value.trim();
+        if DASHED_DEFAULTS.contains(&trimmed) {
+            return Some(trimmed.replace(" \u{2014} ", ", "));
+        }
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
     })
 }
 
@@ -547,6 +561,19 @@ mod tests {
     fn default_settings_are_valid() {
         let settings = AppSettings::default().normalized();
         settings.validate().unwrap();
+    }
+
+    #[test]
+    fn only_untouched_built_in_messages_are_reworded() {
+        let mut settings = AppSettings::default();
+        settings.prayer.prayers[0].status_message =
+            Some("{prayer} prayer \u{2014} back around {end}".to_string());
+        settings.prayer.prayers[1].status_message =
+            Some("Gym \u{2014} back around {end}".to_string());
+        let settings = settings.normalized();
+        let message = |index: usize| settings.prayer.prayers[index].status_message.as_deref();
+        assert_eq!(message(0), Some("{prayer} prayer, back around {end}"));
+        assert_eq!(message(1), Some("Gym \u{2014} back around {end}"));
     }
 
     #[test]

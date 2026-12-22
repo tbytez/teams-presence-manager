@@ -47,11 +47,12 @@ In Graph mode, writes use `setPresence` (an application session), never `setUser
 - **Pause/resume** — 30 min, 1 hour, until next window, or until tomorrow, with a persistent banner
 - **First-run onboarding** — sign-in, timezone, prayer automation, work-hours preset, launch at login, test presence
 - **Failure visibility** — notifications for auth expiry, repeated write failures, and recovery; stale-write warning in the dashboard
+- **Your day at a glance**: Overview draws today as a sky that follows the sun, with your work hours, events and prayer times on it
 - **Weekly preview** — 7-day calendar with overlap/priority highlighting, rule templates, duplication, quick enable/disable
 - **Prayer automation** — offline calculation (no API), Egyptian General Authority angles by default, per-prayer offsets/durations/presence, fully tunable
 - **Light & dark themes** — follows the OS, one-click override
 - **Automatic updates** — checks GitHub releases every 4 hours, cryptographically verifies, then shows a 60-second countdown with a Stop button before restarting. The portable app replaces its own file and never runs the setup
-- **Rollback** — go back to an earlier version (v0.2.5 or later; v0.2.7 for the portable app) from Advanced → App updates; automatic updates then wait for a release newer than the one you left
+- **Rollback** — go back to an earlier version (v0.2.5 or later; v0.2.7 for the portable app) from Advanced → Previous versions; automatic updates then wait for a release newer than the one you left
 - Secure token storage in the OS keychain/credential manager; device-code sign-in, no client secret
 
 ## Install

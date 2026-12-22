@@ -400,7 +400,7 @@ pub async fn scheduler_tick(app: &AppHandle) {
                     app,
                     "Presence applied",
                     &format!(
-                        "{} — {} until {end_local}",
+                        "{}: {} until {end_local}",
                         window.label,
                         presence_display(&window.availability, &window.activity),
                     ),

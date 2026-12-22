@@ -531,7 +531,7 @@ mod platform {
                 }
                 if Instant::now() >= deadline {
                     return Err(AppError::TeamsApp(
-                        "The status message editor did not open — no text box appeared in any Teams window."
+                        "The status message editor did not open. No text box appeared in any Teams window."
                             .into(),
                     ));
                 }
@@ -1090,7 +1090,7 @@ mod platform {
             }
             if Instant::now() >= deadline {
                 return Err(AppError::TeamsApp(
-                    "The status message editor stayed open — the message may not have been applied."
+                    "The status message editor stayed open. The message may not have been applied."
                         .into(),
                 ));
             }

@@ -35,7 +35,7 @@ WIN_EXE="$WIN_NSIS/Teams Presence Manager_${VERSION}_x64-setup.exe"
 [ -f "$WIN_EXE" ] || { echo "error: $WIN_EXE not found"; exit 1; }
 cp "$WIN_EXE" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-setup.exe"
 cp "$WIN_EXE.sig" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-setup.exe.sig" 2>/dev/null \
-  || { echo "error: missing Windows updater signature — is TAURI_SIGNING_PRIVATE_KEY set?"; exit 1; }
+  || { echo "error: missing Windows updater signature. Is TAURI_SIGNING_PRIVATE_KEY set?"; exit 1; }
 
 MAC_TAR=$(ls "$MAC_BUNDLE"/*.app.tar.gz 2>/dev/null | head -1 || true)
 if [ -n "$MAC_TAR" ]; then
@@ -84,7 +84,7 @@ if not platforms:
 
 manifest = {
     "version": version,
-    "notes": f"Teams Presence Manager {tag} — see release notes on GitHub.",
+    "notes": f"Teams Presence Manager {tag}. See the release notes on GitHub.",
     "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "platforms": platforms,
 }
