@@ -64,7 +64,7 @@ export async function apiInvoke<T>(command:string,args?:Record<string,unknown>):
 export async function getAppVersion():Promise<string> { if(inTauri) return getVersion(); return "dev"; }
 export function listenEvent<T>(event:string,handler:(event:{payload:T})=>void):Promise<()=>void> {
   if(inTauri) return listen<T>(event,handler);
-  void event; void handler;
+  if(event==="update-countdown") handler({payload:{version:"0.2.7",secondsLeft:42} as T});
   return Promise.resolve(()=>undefined);
 }
 export async function openExternal(url:string) { if(inTauri) await openUrl(url); else window.open(url,"_blank","noopener"); }

@@ -50,8 +50,8 @@ In Graph mode, writes use `setPresence` (an application session), never `setUser
 - **Weekly preview** — 7-day calendar with overlap/priority highlighting, rule templates, duplication, quick enable/disable
 - **Prayer automation** — offline calculation (no API), Egyptian General Authority angles by default, per-prayer offsets/durations/presence, fully tunable
 - **Light & dark themes** — follows the OS, one-click override
-- **Automatic updates** — checks GitHub releases every 4 hours, cryptographically verifies, installs silently, restarts
-- **Rollback** — go back to an earlier version (v0.2.5 or later) from Advanced → App updates; automatic updates then wait for a release newer than the one you left
+- **Automatic updates** — checks GitHub releases every 4 hours, cryptographically verifies, then shows a 60-second countdown with a Stop button before restarting. The portable app replaces its own file and never runs the setup
+- **Rollback** — go back to an earlier version (v0.2.5 or later; v0.2.7 for the portable app) from Advanced → App updates; automatic updates then wait for a release newer than the one you left
 - Secure token storage in the OS keychain/credential manager; device-code sign-in, no client secret
 
 ## Install

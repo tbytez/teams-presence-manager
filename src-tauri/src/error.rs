@@ -18,6 +18,8 @@ pub enum AppError {
     TeamsApp(String),
     #[error("Secure token storage error: {0}")]
     Keyring(String),
+    #[error("Update failed: {0}")]
+    Update(String),
     #[error("Settings error: {0}")]
     Settings(String),
     #[error("Prayer time calculation error: {0}")]

@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import UpdateCountdown from "./UpdateCountdown";
 import "./index.css";
 
 // Apply the theme before first render: an explicit saved choice wins, otherwise follow the OS.
@@ -15,6 +16,6 @@ try {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    {window.location.hash === "#update-countdown" ? <UpdateCountdown /> : <App />}
   </React.StrictMode>,
 );

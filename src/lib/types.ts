@@ -15,4 +15,4 @@ export interface Dashboard { auth:AuthState; scheduler:SchedulerSnapshot; presen
 export interface DeviceLoginFinished { success:boolean; error:Nullable<string> }
 
 export interface RollbackOptions { versions:{version:string;publishedAt:Nullable<string>}[]; heldVersion:Nullable<string> }
-export interface UpdateCheckResult{status:"up-to-date"|"downloading"|"installed"|"error";version:string|null;message:string|null}
+export interface UpdateCheckResult{status:"up-to-date"|"downloading"|"ready"|"postponed"|"installed"|"error";version:string|null;message:string|null}

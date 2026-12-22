@@ -46,7 +46,11 @@ fi
 
 # Portable exe: same binary the installer carries, runnable without installing.
 PORTABLE="src-tauri/target/x86_64-pc-windows-msvc/release/teams-presence-manager.exe"
-[ -f "$PORTABLE" ] && cp "$PORTABLE" "$STAGING/Teams.Presence.Manager_${VERSION}_x64-portable.exe"
+PORTABLE_ASSET="$STAGING/Teams.Presence.Manager_${VERSION}_x64-portable.exe"
+cp "$PORTABLE" "$PORTABLE_ASSET"
+# Portable copies update by swapping this file in, so it needs a signature too.
+npx tauri signer sign -f "$HOME/.tauri/teams-presence-manager.key" \
+  -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" "$PORTABLE_ASSET" >/dev/null
 
 echo "==> Generating latest.json"
 python3 - "$STAGING" "$VERSION" "$REPO" "$TAG" <<'PYEOF'
@@ -67,6 +71,9 @@ prefix = f"Teams.Presence.Manager_{version}"
 win = entry(prefix, "_x64-setup.exe")
 if win:
     platforms["windows-x86_64"] = win
+portable = entry(prefix, "_x64-portable.exe")
+if portable:
+    platforms["windows-x86_64-portable"] = portable
 mac = entry(prefix, "_aarch64.app.tar.gz")
 if mac:
     platforms["darwin-aarch64"] = mac

@@ -47,6 +47,11 @@ try {
   await page.getByText('Not available in the demo').waitFor();
   await page.getByText('Connection', { exact: true }).first().click();
   await page.getByText('Microsoft Graph connection').waitFor();
+  await page.goto(`${url}/#update-countdown`);
+  await page.reload();
+  await page.getByText('Restarting in 42 seconds').waitFor();
+  await page.getByRole('button', { name: 'Restart now' }).waitFor();
+  await page.getByRole('button', { name: 'Stop' }).click();
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('UI smoke test passed: navigation, rule create/save, prayer, advanced, connection');
 } finally {
