@@ -4361,7 +4361,7 @@ dependencies = [
 
 [[package]]
 name = "teams-presence-manager"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4370,6 +4370,7 @@ dependencies = [
  "iana-time-zone",
  "keyring",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

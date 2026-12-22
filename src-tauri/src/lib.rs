@@ -489,6 +489,16 @@ async fn check_updates(app: AppHandle) -> updater::UpdateCheckResult {
     updater::check_and_update(&app, true).await
 }
 
+#[tauri::command]
+async fn get_rollback_options(app: AppHandle) -> CommandResult<updater::RollbackOptions> {
+    command_error(updater::rollback_options(&app).await)
+}
+
+#[tauri::command]
+async fn roll_back(version: String, app: AppHandle) -> CommandResult<updater::UpdateCheckResult> {
+    command_error(updater::roll_back(&app, &version).await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -550,6 +560,8 @@ pub fn run() {
             preview_prayer_times,
             get_dashboard,
             check_updates,
+            get_rollback_options,
+            roll_back,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

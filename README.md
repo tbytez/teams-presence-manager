@@ -51,6 +51,7 @@ In Graph mode, writes use `setPresence` (an application session), never `setUser
 - **Prayer automation** — offline calculation (no API), Egyptian General Authority angles by default, per-prayer offsets/durations/presence, fully tunable
 - **Light & dark themes** — follows the OS, one-click override
 - **Automatic updates** — checks GitHub releases every 4 hours, cryptographically verifies, installs silently, restarts
+- **Rollback** — go back to an earlier version (v0.2.5 or later) from Advanced → App updates; automatic updates then wait for a release newer than the one you left
 - Secure token storage in the OS keychain/credential manager; device-code sign-in, no client secret
 
 ## Install
