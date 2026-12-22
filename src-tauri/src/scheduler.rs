@@ -8,7 +8,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::auth::get_valid_token;
 use crate::error::{AppError, Result};
-use crate::graph::GraphClient;
+use crate::graph::{GraphClient, PresenceInfo};
 use crate::prayer::compute_prayer_times;
 use crate::settings::{
     AppSettings, FixedRule, PrayerAutomation, PresenceBackend, RUNTIME_FILE, VALID_DAYS,
@@ -22,10 +22,32 @@ use crate::tray;
 const SCHEDULER_TICK_SECONDS: u64 = 15;
 const UPCOMING_DAYS: i64 = 3;
 const FAILURE_NOTIFY_THRESHOLD: u32 = 3;
+/// How often to look whether a busy user is free again. Reading the Teams app
+/// can briefly un-minimize its window, so this stays well above the tick rate.
+const BUSY_RECHECK_SECONDS: i64 = 60;
+/// Hold key for handing presence back to Teams, as opposed to a window write.
+const CLEANUP_HOLD_KEY: &str = "cleanup";
+
+/// A change that is waiting because the user is busy on their own account.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BusyHold {
+    /// Fingerprint of the waiting write, or `CLEANUP_HOLD_KEY`.
+    pub key: String,
+    pub availability: String,
+    pub checked_at: DateTime<Utc>,
+}
+
+enum BusyCheck {
+    /// The user is busy: leave their status alone.
+    Hold(String),
+    Free(PresenceInfo),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuntimeState {
+    /// Fingerprint of the last write: `key|availability|activity|message`.
     pub last_applied_key: Option<String>,
     pub last_applied_message: Option<String>,
     pub last_write_at: Option<DateTime<Utc>>,
@@ -51,6 +73,7 @@ pub struct RuntimeState {
     pub consecutive_failures: u32,
     /// Last error message already surfaced through an OS notification (dedupe key).
     pub last_notified_error: Option<String>,
+    pub busy_hold: Option<BusyHold>,
 }
 
 #[derive(Debug, Clone)]
@@ -184,14 +207,16 @@ pub async fn scheduler_tick(app: &AppHandle) {
                 commit_runtime(app, &state, &settings, runtime);
                 return;
             }
-            match cleanup_applied_presence(app, &settings, &mut runtime).await {
-                Ok(()) => set_runtime_event(
+            match cleanup_unless_busy(app, &settings, &mut runtime, now, None).await {
+                Ok(true) => set_runtime_event(
                     &mut runtime,
                     "Scheduler disabled; cleared this app's Teams presence session".into(),
                 ),
+                Ok(false) => {}
                 Err(error) => record_write_failure(app, &mut runtime, &error),
             }
         } else {
+            runtime.busy_hold = None;
             clear_active_metadata(&mut runtime);
             runtime.last_error = None;
             runtime.last_error_at = None;
@@ -239,13 +264,15 @@ pub async fn scheduler_tick(app: &AppHandle) {
 
     // Reflect what Teams actually shows in the tray, at most once a minute —
     // the read can briefly un-minimize the Teams window.
+    let mut fresh_read = None;
     if settings.presence_backend == PresenceBackend::TeamsApp
         && runtime
             .last_live_read
             .is_none_or(|at| now - at >= Duration::minutes(1))
     {
         if let Ok(info) = teams_app::read_presence().await {
-            runtime.live_availability = info.availability;
+            runtime.live_availability = info.availability.clone();
+            fresh_read = Some(info);
         }
         runtime.last_live_read = Some(now);
     }
@@ -264,8 +291,8 @@ pub async fn scheduler_tick(app: &AppHandle) {
             commit_runtime(app, &state, &settings, runtime);
             return;
         }
-        match cleanup_applied_presence(app, &settings, &mut runtime).await {
-            Ok(()) => {
+        match cleanup_unless_busy(app, &settings, &mut runtime, now, fresh_read).await {
+            Ok(_) => {
                 clear_active_metadata(&mut runtime);
                 runtime.last_error = None;
                 runtime.last_error_at = None;
@@ -297,6 +324,9 @@ pub async fn scheduler_tick(app: &AppHandle) {
     runtime.active_availability = Some(window.availability.clone());
     runtime.active_activity = Some(window.activity.clone());
 
+    if !changed {
+        runtime.busy_hold = None;
+    }
     if !changed && !refresh_due {
         runtime.last_error = None;
         runtime.last_error_at = None;
@@ -309,7 +339,41 @@ pub async fn scheduler_tick(app: &AppHandle) {
         return;
     }
 
-    match apply_window_presence(app, &settings, &window, message, &fingerprint, &mut runtime).await
+    // Never replace a busy status the user (or a call) set: the change waits
+    // until they are free, and is dropped if its window ends first. Refreshes
+    // only extend this app's own Graph session, so they need no check.
+    let mut live = None;
+    if changed {
+        match check_busy(app, &settings, &mut runtime, &fingerprint, now, fresh_read).await {
+            Ok(BusyCheck::Hold(availability)) => {
+                runtime.active_label =
+                    Some(format!("{} (waiting until you're free)", window.label));
+                runtime.active_activity = Some(availability.clone());
+                runtime.active_availability = Some(availability);
+                runtime.last_error = None;
+                runtime.last_error_at = None;
+                commit_runtime(app, &state, &settings, runtime);
+                return;
+            }
+            Ok(BusyCheck::Free(info)) => live = info.availability,
+            Err(error) => {
+                record_write_failure(app, &mut runtime, &error);
+                commit_runtime(app, &state, &settings, runtime);
+                return;
+            }
+        }
+    }
+
+    match apply_window_presence(
+        app,
+        &settings,
+        &window,
+        message,
+        &fingerprint,
+        live.as_deref(),
+        &mut runtime,
+    )
+    .await
     {
         Ok(()) => {
             if runtime.consecutive_failures >= FAILURE_NOTIFY_THRESHOLD {
@@ -382,28 +446,128 @@ fn teams_app_backing_off(
         })
 }
 
+/// Whether Teams shows a busy status this app did not set itself.
+fn user_is_busy(settings: &AppSettings, runtime: &RuntimeState, live: &PresenceInfo) -> bool {
+    let availability = live.availability.as_deref().unwrap_or_default();
+    if !matches!(availability, "Busy" | "BusyIdle" | "DoNotDisturb") {
+        return false;
+    }
+    let mut applied = runtime
+        .last_applied_key
+        .as_deref()
+        .unwrap_or_default()
+        .split('|')
+        .skip(1);
+    let (applied_availability, applied_activity) = (applied.next(), applied.next());
+    // The Teams menu only sets the plain status, so a specific activity there
+    // always comes from a real call or meeting. Graph echoes what was written.
+    let own_activity = match settings.presence_backend {
+        PresenceBackend::TeamsApp => applied_availability,
+        PresenceBackend::Graph => applied_activity,
+    };
+    !(applied_availability == Some(availability) && own_activity == live.activity.as_deref())
+}
+
+/// Decide whether the change identified by `key` has to wait for the user.
+async fn check_busy(
+    app: &AppHandle,
+    settings: &AppSettings,
+    runtime: &mut RuntimeState,
+    key: &str,
+    now: DateTime<Utc>,
+    fresh_read: Option<PresenceInfo>,
+) -> Result<BusyCheck> {
+    if fresh_read.is_none()
+        && let Some(hold) = &runtime.busy_hold
+        && hold.key == key
+        && now - hold.checked_at < Duration::seconds(BUSY_RECHECK_SECONDS)
+    {
+        return Ok(BusyCheck::Hold(hold.availability.clone()));
+    }
+    // An unreadable status is an error, not permission to overwrite it.
+    let live = match fresh_read {
+        Some(info) => info,
+        None if settings.presence_backend == PresenceBackend::TeamsApp => {
+            let info = teams_app::read_presence().await?;
+            runtime.live_availability = info.availability.clone();
+            runtime.last_live_read = Some(now);
+            info
+        }
+        None => {
+            graph_client_for_app(app, settings)
+                .await?
+                .presence()
+                .await?
+        }
+    };
+    if !user_is_busy(settings, runtime, &live) {
+        runtime.busy_hold = None;
+        return Ok(BusyCheck::Free(live));
+    }
+    let availability = live.availability.unwrap_or_default();
+    if runtime
+        .busy_hold
+        .as_ref()
+        .is_none_or(|hold| hold.key != key)
+    {
+        set_runtime_event(
+            runtime,
+            "You are busy in Teams; the next change waits until you are free".into(),
+        );
+    }
+    runtime.busy_hold = Some(BusyHold {
+        key: key.to_string(),
+        availability: availability.clone(),
+        checked_at: now,
+    });
+    Ok(BusyCheck::Hold(availability))
+}
+
+/// Clean up after a window, unless that would reset a status the user set.
+/// Returns false while waiting. Clearing a Graph session never touches the
+/// user's own status, so only the Teams app has to wait.
+async fn cleanup_unless_busy(
+    app: &AppHandle,
+    settings: &AppSettings,
+    runtime: &mut RuntimeState,
+    now: DateTime<Utc>,
+    fresh_read: Option<PresenceInfo>,
+) -> Result<bool> {
+    let has_changes = runtime.last_applied_key.is_some() || runtime.last_applied_message.is_some();
+    if has_changes
+        && settings.presence_backend == PresenceBackend::TeamsApp
+        && let BusyCheck::Hold(_) =
+            check_busy(app, settings, runtime, CLEANUP_HOLD_KEY, now, fresh_read).await?
+    {
+        return Ok(false);
+    }
+    cleanup_applied_presence(app, settings, runtime).await?;
+    runtime.busy_hold = None;
+    Ok(true)
+}
+
 async fn apply_window_presence(
     app: &AppHandle,
     settings: &AppSettings,
     window: &ScheduleWindow,
     message: Option<String>,
     fingerprint: &str,
+    live_availability: Option<&str>,
     runtime: &mut RuntimeState,
 ) -> Result<()> {
+    // Claim the status before writing it: if a later step fails, the retry must
+    // recognize a Busy it already set as its own instead of waiting on it.
+    let claim = format!("partial|{}|{}|", window.availability, window.activity);
     if settings.presence_backend == PresenceBackend::TeamsApp {
-        // When Teams already shows the target availability — the user may be
-        // busy in a call — re-writing it only flickers the menu for nothing.
-        let already = teams_app::read_presence()
-            .await
-            .ok()
-            .and_then(|info| info.availability)
-            .is_some_and(|live| live == window.availability);
-        if !already {
+        // Re-writing a status Teams already shows only flickers the menu.
+        if live_availability != Some(window.availability.as_str()) {
+            runtime.last_applied_key = Some(claim);
             teams_app::set_status(TeamsStatus::from_availability(&window.availability)?).await?;
         }
         if let Some(message) = &message {
             if runtime.last_applied_message.as_ref() != Some(message) {
-                teams_app::set_status_message(Some(message), settings.show_message_when_messaged).await?;
+                teams_app::set_status_message(Some(message), settings.show_message_when_messaged)
+                    .await?;
             }
         } else if runtime.last_applied_message.is_some() {
             teams_app::set_status_message(None, false).await?;
@@ -418,6 +582,7 @@ async fn apply_window_presence(
     let client = graph_client_for_app(app, settings).await?;
     let expiration = expiration_duration(window.end, Utc::now());
     let session_id = presence_session_id(settings, &client);
+    runtime.last_applied_key = Some(claim);
     client
         .set_presence(
             &session_id,
@@ -872,7 +1037,8 @@ pub async fn apply_manual_presence(
         if uses_teams_app {
             teams_app::set_status(TeamsStatus::from_availability(availability)?).await?;
             if let Some(message) = manual_message.as_deref() {
-                teams_app::set_status_message(Some(message), settings.show_message_when_messaged).await?;
+                teams_app::set_status_message(Some(message), settings.show_message_when_messaged)
+                    .await?;
             }
             return Ok(None);
         }
@@ -904,10 +1070,11 @@ pub async fn apply_manual_presence(
 
     let mut runtime = runtime_snapshot(&state);
     runtime.manual_override_until = Some(end);
+    runtime.busy_hold = None;
     if uses_teams_app {
         // Nothing expires on its own here: mark the status as ours so the
         // scheduler replaces or resets it once the override ends.
-        runtime.last_applied_key = Some("manual".to_string());
+        runtime.last_applied_key = Some(format!("manual|{availability}|{activity}|"));
     }
     runtime.override_label = Some(label.to_string());
     runtime.active_label = Some(label.to_string());
@@ -977,6 +1144,54 @@ mod tests {
         ));
         settings.presence_backend = PresenceBackend::Graph;
         assert!(!teams_app_backing_off(&settings, &runtime, now));
+    }
+
+    fn busy(backend: PresenceBackend, applied: Option<&str>, live: (&str, &str)) -> bool {
+        let settings = AppSettings {
+            presence_backend: backend,
+            ..AppSettings::default()
+        };
+        let runtime = RuntimeState {
+            last_applied_key: applied.map(str::to_string),
+            ..RuntimeState::default()
+        };
+        let info = PresenceInfo {
+            id: None,
+            availability: Some(live.0.into()),
+            activity: Some(live.1.into()),
+            status_message: None,
+        };
+        user_is_busy(&settings, &runtime, &info)
+    }
+
+    #[test]
+    fn busy_user_is_never_overwritten() {
+        use PresenceBackend::{Graph, TeamsApp};
+        let brb = Some("prayer:asr:2026-12-22|BeRightBack|BeRightBack|Back soon");
+        for applied in [None, brb] {
+            assert!(busy(TeamsApp, applied, ("Busy", "Busy")));
+            assert!(busy(TeamsApp, applied, ("Busy", "InACall")));
+            assert!(busy(TeamsApp, applied, ("DoNotDisturb", "Presenting")));
+            assert!(busy(Graph, applied, ("Busy", "InAMeeting")));
+            assert!(!busy(TeamsApp, applied, ("Available", "Available")));
+            assert!(!busy(TeamsApp, applied, ("Away", "Away")));
+        }
+    }
+
+    #[test]
+    fn own_busy_status_does_not_block_the_next_change() {
+        use PresenceBackend::{Graph, TeamsApp};
+        for applied in [
+            "fixed:a:2026-12-22|Busy|InACall|",
+            "manual|Busy|InACall|",
+            "partial|Busy|InACall|",
+        ] {
+            assert!(!busy(TeamsApp, Some(applied), ("Busy", "Busy")));
+            assert!(!busy(Graph, Some(applied), ("Busy", "InACall")));
+            // A real call during this app's own Busy window still counts.
+            assert!(busy(TeamsApp, Some(applied), ("Busy", "InACall")));
+            assert!(busy(Graph, Some(applied), ("Busy", "InAMeeting")));
+        }
     }
 
     #[test]

@@ -29,11 +29,15 @@ flowchart TD
     paused -->|"no"| override{"Manual override active?"}
     override -->|"yes"| leave["Leave the manual presence alone"]
     override -->|"no"| window{"Inside a scheduled window?"}
-    window -->|"yes — highest priority wins"| write["Write that presence<br>(Graph mode refreshes every 4 min)"]
+    window -->|"yes — highest priority wins"| busy{"Busy or DND in Teams,<br>not set by this app?"}
+    busy -->|"yes"| wait["Wait — recheck every minute<br>until you are free"]
+    busy -->|"no"| write["Write that presence<br>(Graph mode refreshes every 4 min)"]
     window -->|"no"| outside{"Outside-window action"}
     outside -->|"fallback"| fallback["Write fallback presence"]
     outside -->|"clear"| clear["Clear the presence this app set"]
 ```
+
+If you are busy when a change is due — a call, a meeting, or a Busy/Do not disturb you picked yourself — the app leaves your status alone and applies the change once you are free, provided its window is still running. In Teams app mode, resetting the status after a window waits the same way. Changes you make from this app (tray or dashboard) always apply immediately.
 
 In Graph mode, writes use `setPresence` (an application session), never `setUserPreferredPresence` — so the app coexists with your real activity instead of trampling it.
 
