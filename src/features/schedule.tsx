@@ -69,7 +69,7 @@ export function Schedule({ settings, mutateSettings, notify, week, now, onOpenPr
 
   return (
     <Page title="Schedule" intro="Rules set your Teams status at the times you choose." actions={<Button className="fx-turn" onClick={() => setEditor({ rule: emptyRule(), isNew: true })}><Plus />New rule</Button>}>
-      <div className="space-y-10">
+      <div className="grid items-start gap-10 broad:grid-cols-[minmax(460px,30%)_minmax(0,1fr)] broad:gap-8">
         {settings.fixedRules.length === 0 ? (
           <div className="rounded-lg border border-dashed border-line px-6 py-9 text-center">
             <p className="font-medium">No rules yet</p>
@@ -79,16 +79,16 @@ export function Schedule({ settings, mutateSettings, notify, week, now, onOpenPr
         ) : (
           <Panel ref={rows}>
             {settings.fixedRules.map((rule) => (
-              <div key={rule.id} className="flex items-center gap-4 px-5 py-3.5">
+              <div key={rule.id} className="rule-row px-5 py-3.5">
                 <Switch aria-label={`${rule.name} enabled`} checked={rule.enabled} onCheckedChange={(enabled) => mutateSettings((draft) => { const target = draft.fixedRules.find((r) => r.id === rule.id); if (target) target.enabled = enabled; })} />
                 <PresenceGlyph availability={rule.availability} className={cn("size-6 transition-opacity", !rule.enabled && "opacity-40")} />
-                <div className={cn("min-w-0 flex-1 transition-colors", rule.enabled ? "text-ink-soft" : "text-ink-faint")}>
+                <div className={cn("min-w-0 transition-colors", rule.enabled ? "text-ink-soft" : "text-ink-faint")}>
                   <div className={cn("truncate text-base font-semibold", rule.enabled && "text-ink")}>{rule.name}</div>
-                  <div className="truncate">{presenceLabel(rule.availability, rule.activity)}, {ruleTimes(rule)}</div>
+                  <div className="truncate broad:whitespace-normal broad:[text-wrap:balance]">{presenceLabel(rule.availability, rule.activity)}, {ruleTimes(rule)}</div>
                 </div>
-                <div className="hidden shrink-0 text-right min-[820px]:block">
+                <div className="hidden text-right min-[820px]:block broad:mt-2 broad:flex broad:items-center broad:gap-3 broad:text-left">
                   {rule.date ? <div className="text-xs font-medium">{ruleDays(rule)}</div> : <><span className="sr-only">{ruleDays(rule)}</span><DayStrip days={rule.days} muted={!rule.enabled} /></>}
-                  <div className="mt-1 text-2xs text-ink-faint">Priority {rule.priority}</div>
+                  <div className="mt-1 text-2xs text-ink-faint broad:mt-0">Priority {rule.priority}</div>
                 </div>
                 <div className="flex shrink-0">
                   <Button variant="quiet" size="icon" className="fx-tilt" title="Edit" aria-label={`Edit ${rule.name}`} onClick={() => setEditor({ rule: structuredClone(rule), isNew: false })}><Pencil /></Button>
@@ -181,7 +181,21 @@ function RuleSheet({ open, initial, isNew, prayerPriority, onClose, onSubmit }: 
   );
 }
 
-const HOUR = 30;
+/** Pixels per hour: the least that stays readable, up to what fills a tall window. */
+const MIN_HOUR = 30;
+const MAX_HOUR = 52;
+/** Everything above and below the calendar's hours when it sits beside the rules. */
+const CALENDAR_CHROME = 290;
+
+function useWindowSize() {
+  const [size, setSize] = React.useState({ width: window.innerWidth, height: window.innerHeight });
+  React.useEffect(() => {
+    const measure = () => setSize({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  return size;
+}
 
 /** Windows that cross midnight continue at the top of the following day. */
 function spillOver(days: DayPreview[]) {
@@ -194,12 +208,14 @@ function spillOver(days: DayPreview[]) {
 function WeekCalendar({ days, settings, now, onOpen }: { days: DayPreview[] | null; settings: AppSettings; now: Date; onOpen: (window: WindowInfo) => void }) {
   const { timeZone: zone, prayer: { latitude, longitude } } = settings;
   const columns = React.useMemo(() => (days ? spillOver(days).map((day) => ({ ...day, sun: sunDay(day.date, zone, latitude, longitude) })) : null), [days, zone, latitude, longitude]);
+  const view = useWindowSize();
   if (!columns) return <div className="h-[420px] animate-pulse rounded-lg bg-surface" />;
 
   const all = columns.flatMap((column) => column.windows);
   // Crop the empty hours at both ends of the day, keeping an hour of air.
   const first = Math.max(0, Math.floor(Math.min(480, ...all.map((w) => w.startMinutes)) / 60) - 1);
   const last = Math.min(24, Math.ceil(Math.max(1080, ...all.map((w) => Math.min(w.endMinutes, 1440))) / 60) + 1);
+  const HOUR = view.width < 1600 ? MIN_HOUR : Math.round(Math.min(MAX_HOUR, Math.max(MIN_HOUR, (view.height - CALENDAR_CHROME) / (last - first))));
   const top = (minute: number) => ((Math.min(Math.max(minute, first * 60), last * 60) - first * 60) / 60) * HOUR;
   const height = (last - first) * HOUR;
   const today = localDate(now, zone);
@@ -210,7 +226,7 @@ function WeekCalendar({ days, settings, now, onOpen }: { days: DayPreview[] | nu
 
   return (
     <div className="overflow-x-auto rounded-lg bg-surface pb-3 pr-3">
-      <div className="grid min-w-[600px] grid-cols-[58px_repeat(7,minmax(0,1fr))]">
+      <div className="grid min-w-[560px] grid-cols-[58px_repeat(7,minmax(0,1fr))]">
         <div />
         {columns.map(({ date }) => {
           const day = dateFromKey(date);
@@ -235,7 +251,8 @@ function WeekCalendar({ days, settings, now, onOpen }: { days: DayPreview[] | nu
               const blockTop = top(window.startMinutes);
               const blockHeight = Math.max(15, top(window.endMinutes) - blockTop - 1);
               const label = `${window.label}, ${presenceLabel(window.availability, window.activity)}, ${formatMinute(window.startMinutes)} to ${formatMinute(window.endMinutes)}`;
-              const short = blockHeight < 34;
+              const short = blockHeight < 42; // Room for the name only.
+              const wraps = blockHeight >= 76; // Room for long text to continue on a second line.
               return (
                 <button
                   key={window.key}
@@ -246,8 +263,8 @@ function WeekCalendar({ days, settings, now, onOpen }: { days: DayPreview[] | nu
                   className={cn("type-narrow absolute inset-x-1 flex flex-col items-stretch overflow-hidden rounded-sm text-left text-2xs font-semibold ring-1 ring-surface transition-[filter,transform] active:scale-[.98] hover:brightness-95 dark:hover:brightness-125", HUE_BLOCK[presenceHue(window.availability)], date === today && window.key === active && settings.schedulerEnabled && "ring-2 ring-ink", short ? "justify-center px-1.5 leading-[13px]" : "px-2 py-1.5")}
                   style={{ top: blockTop, height: blockHeight }}
                 >
-                  <span className="flex items-center gap-1.5"><PresenceGlyph availability={window.availability} className={short ? "size-2.5" : "size-3"} /><span className="truncate">{window.prayer ? window.label.replace(/ prayer$/, "") : window.label}</span></span>
-                  {!short && <span className="mt-0.5 block truncate font-medium">{formatMinute(window.startMinutes)} to {formatMinute(window.endMinutes)}</span>}
+                  <span className="flex items-center gap-1.5"><PresenceGlyph availability={window.availability} className={short ? "size-2.5" : "size-3"} /><span className={wraps ? "min-w-0" : "truncate"}>{window.prayer ? window.label.replace(/ prayer$/, "") : window.label}</span></span>
+                  {!short && <span className={cn("mt-0.5 block font-medium", wraps ? "[text-wrap:balance]" : "truncate")}>{formatMinute(window.startMinutes)} to {formatMinute(window.endMinutes)}</span>}
                 </button>
               );
             })}

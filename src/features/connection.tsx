@@ -108,8 +108,8 @@ export function Connection({ settings, dashboard, mutateSettings, deviceLogin, s
   const usesTeamsApp = settings.presenceBackend === "teamsApp";
   return (
     <Page title="Connection" intro="Choose how this app reaches your Teams status.">
-      <div className="max-w-[780px] space-y-9">
-        <BackendPicker settings={settings} mutateSettings={mutateSettings} />
+      <div className="grid items-start gap-x-2.5 gap-y-9 broad:grid-cols-2">
+        <div className="broad:col-span-2"><BackendPicker settings={settings} mutateSettings={mutateSettings} /></div>
         {usesTeamsApp ? (
           <Section title="Using the Teams app" note="No account is connected here, and this app never reads your Teams credentials."><div className="rounded-lg bg-surface p-5"><TeamsAppNotes /></div></Section>
         ) : (

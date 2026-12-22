@@ -41,8 +41,8 @@ export function Advanced({ settings, dashboard, mutateSettings, launchAtLogin, o
 
   return (
     <Page title="Advanced" intro="How automation behaves, and what it has been doing.">
-      <div className="grid items-start gap-x-8 gap-y-9 min-[960px]:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-9">
+      <div className="grid items-start gap-x-8 gap-y-9 min-[960px]:grid-cols-[minmax(0,1fr)_320px] broad:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px]">
+        <div className="grid items-start gap-x-8 gap-y-9 broad:col-span-2 broad:grid-cols-2">
           <Section title="Automation">
             <Panel>
               <SwitchRow title="Change my status automatically" note="The master switch for every rule and prayer." checked={settings.schedulerEnabled} onChange={(value) => mutateSettings((draft) => { draft.schedulerEnabled = value; })} />
@@ -59,14 +59,16 @@ export function Advanced({ settings, dashboard, mutateSettings, launchAtLogin, o
               <SettingRow title="Check interval" note="How often the schedule is checked and your status renewed, from 60 to 270 seconds."><NumberInput aria-label="Check interval in seconds" className="w-56 shrink-0" unit="sec" stepBy={30} min={60} max={270} value={settings.refreshSeconds} onChange={(value) => mutateSettings((draft) => { draft.refreshSeconds = value; })} /></SettingRow>
             </Panel>
           </Section>
-          <Section title="This app">
-            <Panel>
-              <SwitchRow title="Launch at login" note="Your status only updates while the app is running. It starts hidden in the tray, and closing the window keeps it there." checked={launchAtLogin} onChange={onToggleLaunch} />
-              <SettingRow title={`Version ${appVersion}`} note={updateMessage}><Button variant="outline" disabled={checkingUpdates} onClick={onCheckUpdates}>{checkingUpdates ? "Checking…" : "Check for updates"}</Button></SettingRow>
-              {updateState?.status === "error" && <div className="px-5 py-4"><Notice tone="error">{updateState.message ?? "The update check failed."}</Notice></div>}
-            </Panel>
-          </Section>
-          <Rollback busy={checkingUpdates || ["downloading", "ready", "installed"].includes(updateState?.status ?? "")} />
+          <div className="space-y-9">
+            <Section title="This app">
+              <Panel>
+                <SwitchRow title="Launch at login" note="Your status only updates while the app is running. It starts hidden in the tray, and closing the window keeps it there." checked={launchAtLogin} onChange={onToggleLaunch} />
+                <SettingRow title={`Version ${appVersion}`} note={updateMessage}><Button variant="outline" disabled={checkingUpdates} onClick={onCheckUpdates}>{checkingUpdates ? "Checking…" : "Check for updates"}</Button></SettingRow>
+                {updateState?.status === "error" && <div className="px-5 py-4"><Notice tone="error">{updateState.message ?? "The update check failed."}</Notice></div>}
+              </Panel>
+            </Section>
+            <Rollback busy={checkingUpdates || ["downloading", "ready", "installed"].includes(updateState?.status ?? "")} />
+          </div>
         </div>
         <Section title="Activity">
           <dl className="divide-y divide-line border-y border-line">

@@ -35,7 +35,7 @@ export function Prayer({ settings, dashboard, mutateSettings, previewTimes, prev
       intro="Change your status around each prayer. Times are worked out on this device from the sun’s position."
       actions={<label className="flex cursor-pointer items-center gap-3 font-medium">{prayer.enabled ? "On" : "Off"}<Switch aria-label="Prayer automation" checked={prayer.enabled} onCheckedChange={(enabled) => update((draft) => { draft.enabled = enabled; })} /></label>}
     >
-      <div className="space-y-10">
+      <div className="grid items-start gap-10 broad:grid-cols-[minmax(0,1fr)_minmax(380px,29%)] broad:gap-8">
         <Section
           title="Prayers"
           note={`Showing times for ${shownDay}.`}
@@ -48,14 +48,14 @@ export function Prayer({ settings, dashboard, mutateSettings, previewTimes, prev
         >
           {dashboard?.prayerError && <Notice tone="error" className="mb-3">{dashboard.prayerError}</Notice>}
           <div className={cn("rounded-lg bg-surface transition-opacity", !prayer.enabled && "opacity-60")}>
-            <div aria-hidden className="prayer-head border-b border-line px-5 pb-2 pt-3 text-xs font-medium text-ink-faint"><span /><span>Prayer</span><span>Offset</span><span>Lasts</span><span>Status in Teams</span><span>Message</span></div>
+            <div aria-hidden className="prayer-head border-b border-line px-4 pb-2 pt-3 text-xs font-medium text-ink-faint"><span /><span>Prayer</span><span>Offset</span><span>Lasts</span><span>Status in Teams</span><span>Message</span></div>
             <div className="divide-y divide-line">
             {prayer.prayers.map((item) => {
               const time = times.get(item.prayer);
               const name = time?.displayName ?? titleCase(item.prayer);
               const at = time ? parseClock(time.localTime) : null;
               return (
-                <div key={item.prayer} className="prayer-row px-5 py-3">
+                <div key={item.prayer} className="prayer-row px-4 py-3">
                   <Switch aria-label={`${name} enabled`} checked={item.enabled} onCheckedChange={(enabled) => updateRow(item.prayer, (row) => { row.enabled = enabled; })} />
                   <div className={cn("transition-colors", !item.enabled && "text-ink-faint")}>
                     <div className={cn("text-xs font-medium", item.enabled && "text-ink-soft")}>{name}</div>
@@ -74,7 +74,7 @@ export function Prayer({ settings, dashboard, mutateSettings, previewTimes, prev
 
         <Section title="Location and method" note="Match these to your local authority. Use the fine-tuning options if your mosque differs by a few minutes.">
           <div className="rounded-lg bg-surface p-5">
-            <div className="grid gap-4 min-[820px]:grid-cols-4">
+            <div className="grid gap-4 min-[820px]:grid-cols-4 broad:grid-cols-2">
               <Field label="Calculation method" className="min-[820px]:col-span-2">
                 <Select value={prayer.method} options={METHODS} onChange={(method) => update((draft) => { draft.method = method; const preset = METHOD_PRESETS[method]; if (preset) { draft.fajrAngle = preset.fajr; draft.ishaAngle = preset.isha; draft.ishaIntervalMinutes = preset.ishaInterval; } })} />
               </Field>
@@ -90,7 +90,7 @@ export function Prayer({ settings, dashboard, mutateSettings, previewTimes, prev
                 <ChevronDown className="size-4 -rotate-90 transition-transform group-data-[state=open]:rotate-0" />Fine-tune angles and offsets
               </Collapsible.Trigger>
               <Collapsible.Content className="fold overflow-hidden">
-                <div className="grid gap-4 p-0.5 pt-3 min-[820px]:grid-cols-3">
+                <div className="grid gap-4 p-0.5 pt-3 min-[820px]:grid-cols-3 broad:grid-cols-2">
                   <Field label="Fajr angle"><NumberInput unit="°" step="0.1" value={prayer.fajrAngle} onChange={(value) => update((draft) => { draft.fajrAngle = value; draft.method = "custom"; })} /></Field>
                   <Field label="Isha angle"><NumberInput unit="°" step="0.1" value={prayer.ishaAngle} onChange={(value) => update((draft) => { draft.ishaAngle = value; draft.method = "custom"; })} /></Field>
                   <Field label="Isha after Maghrib" hint="Set above 0 to use this instead of the angle."><NumberInput unit="min" value={prayer.ishaIntervalMinutes} onChange={(value) => update((draft) => { draft.ishaIntervalMinutes = value; draft.method = "custom"; })} /></Field>

@@ -128,6 +128,38 @@ async function countdownFlow() {
   await page.getByRole('button', { name: 'Stop' }).click();
 }
 
+// Every page fills the window up to a maximized 1920px one, and no number is cut off in its box.
+async function sizesFlow() {
+  await Promise.all([[720, 560], [1080, 720], [1180, 820], [1600, 860], [1920, 1040]].map(async ([width, height]) => {
+    const page = await open('/?section=prayer');
+    await page.setViewportSize({ width, height });
+    for (const value of ['-10', '-180']) {
+      const box = page.getByRole('spinbutton', { name: 'Asr offset in minutes' });
+      await box.fill(value);
+      const cut = await box.evaluate((input) => {
+        const style = getComputedStyle(input);
+        const pen = document.createElement('canvas').getContext('2d');
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const own = input.getBoundingClientRect();
+        const control = input.closest('.control').getBoundingClientRect();
+        return pen.measureText(input.value).width > own.width || own.left < control.left || own.right > control.right;
+      });
+      if (cut) throw new Error(`"${value}" is cut off at ${width}px`);
+    }
+    for (const section of ['Overview', 'Schedule', 'Prayer times', 'Connection', 'Advanced']) {
+      await page.getByRole('navigation').getByRole('button', { name: section }).click();
+      await page.waitForTimeout(100);
+      const gap = await page.evaluate(() => {
+        const main = document.querySelector('main').getBoundingClientRect();
+        const right = [...document.querySelectorAll('main section, main .bg-surface')].filter((item) => !item.matches('.sky')).map((item) => item.getBoundingClientRect().right);
+        const sideways = [...document.querySelectorAll('main, main *')].some((item) => ['auto', 'scroll'].includes(getComputedStyle(item).overflowX) && item.scrollWidth > item.clientWidth + 1);
+        return sideways ? Infinity : main.right - Math.max(...right);
+      });
+      if (gap > 60) throw new Error(`${section} ${gap === Infinity ? 'scrolls sideways' : `leaves ${Math.round(gap)}px empty`} at ${width}px`);
+    }
+  }));
+}
+
 async function onboardingFlow() {
   const page = await open('/?onboarding');
   for (const title of ['Connect to Teams', 'Where you are', 'Prayer times', 'Work hours', 'Launch at login']) {
@@ -140,9 +172,9 @@ async function onboardingFlow() {
 }
 
 try {
-  await Promise.all([mainFlow(), calendarFlow(), countdownFlow(), onboardingFlow()]);
+  await Promise.all([mainFlow(), calendarFlow(), countdownFlow(), sizesFlow(), onboardingFlow()]);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('UI smoke test passed: status, pause, rules, calendar, prayer, connection, advanced, rollback, countdown, onboarding');
+  console.log('UI smoke test passed: status, pause, rules, calendar, prayer, connection, advanced, rollback, countdown, window sizes, onboarding');
 } finally {
   await browser.close();
   stop();
