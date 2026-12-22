@@ -521,6 +521,14 @@ pub fn run() {
     });
 
     tauri::Builder::default()
+        // Must stay first, so a second copy exits before it starts anything.
+        // Installed and portable copies count as the same app.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // Launch at login stays in the tray even if the app already runs.
+            if !args.iter().any(|arg| arg == "--hidden") {
+                tray::show_main_window(app);
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

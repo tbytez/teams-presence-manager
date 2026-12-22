@@ -43,7 +43,7 @@ In Graph mode, writes use `setPresence` (an application session), never `setUser
 
 ## Features
 
-- **System-tray operation** — closing the window keeps it running; quick actions for pause/resume, Available/Busy/DND, quit. Tooltip shows presence + next change; icon turns red when writes fail
+- **System-tray operation** — closing the window keeps it running; opening the app again brings back the running copy instead of starting a second one; quick actions for pause/resume, Available/Busy/DND, quit. Tooltip shows presence + next change; icon turns red when writes fail
 - **Pause/resume** — 30 min, 1 hour, until next window, or until tomorrow, with a persistent banner
 - **First-run onboarding** — sign-in, timezone, prayer automation, work-hours preset, launch at login, test presence
 - **Failure visibility** — notifications for auth expiry, repeated write failures, and recovery; stale-write warning in the dashboard
