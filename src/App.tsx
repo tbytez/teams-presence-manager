@@ -295,7 +295,7 @@ export default function App() {
             <div className="hidden wide:block"><div className="font-medium">Automation</div><div className={cn("text-xs", automation === "Needs attention" ? "font-medium text-busy-ink" : "text-ink-faint")}>{automation}</div></div>
             <Switch aria-label="Automation" checked={settings.schedulerEnabled} onCheckedChange={(checked) => mutateSettings((draft) => { draft.schedulerEnabled = checked; })} />
           </div>
-          <button type="button" onClick={toggleTheme} aria-label="Toggle color theme" title={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink-soft transition-colors hover:bg-ink/[.05] hover:text-ink wide:-mx-2.5">
+          <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} title={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink-soft transition-colors hover:bg-ink/[.05] hover:text-ink wide:-mx-2.5">
             <span className="grid"><Sun data-shown={theme === "dark"} className="theme-icon" /><Moon data-shown={theme !== "dark"} className="theme-icon" /></span><span className="hidden wide:inline">{theme === "dark" ? "Light theme" : "Dark theme"}</span>
           </button>
         </div>

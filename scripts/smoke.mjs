@@ -61,9 +61,9 @@ async function mainFlow() {
     throw new Error(`theme toggle did not turn dark ${expected ? 'on' : 'off'}`);
   };
   const initiallyDark = await isDark();
-  await page.getByRole('button', { name: 'Toggle color theme' }).click();
+  await page.getByRole('button', { name: /^(Light|Dark) theme$/ }).click();
   await darkBecomes(!initiallyDark);
-  await page.getByRole('button', { name: 'Toggle color theme' }).click();
+  await page.getByRole('button', { name: /^(Light|Dark) theme$/ }).click();
   await darkBecomes(initiallyDark);
 
   // manual status, pause and resume
