@@ -11,7 +11,7 @@ try {
   const dark = stored ? stored === "dark" : !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
 } catch {
-  // storage unavailable — the html element's default dark class stays
+  // Storage unavailable: the html element's default dark class stays
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

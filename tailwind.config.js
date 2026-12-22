@@ -1,10 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 
-// Palette scales backed by CSS variables so the light theme can remap them
-// without touching component markup. Values live in index.css (:root = light,
-// .dark = dark) as space-separated RGB triplets.
-const variableScale = (name, steps) =>
-  Object.fromEntries(steps.map((step) => [step, `rgb(var(--c-${name}-${step}) / <alpha-value>)`]));
+// Every colour is a semantic token backed by an RGB triplet in index.css
+// (:root = day theme, .dark = night theme), so markup never names a raw hue.
+const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 export default {
   darkMode: ["class"],
@@ -12,23 +10,32 @@ export default {
   theme: {
     extend: {
       colors: {
-        zinc: variableScale("zinc", [100, 200, 300, 400, 500, 600, 700, 800, 900, 950]),
-        emerald: variableScale("emerald", [100, 200, 300, 400, 500]),
-        amber: variableScale("amber", [100, 200, 300, 400, 500]),
-        red: variableScale("red", [200, 300, 500]),
-        sky: variableScale("sky", [100, 300, 400]),
-        border: "hsl(var(--border))", input: "hsl(var(--input))", ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))", foreground: "hsl(var(--foreground))",
-        primary: { DEFAULT: "hsl(var(--primary))", foreground: "hsl(var(--primary-foreground))" },
-        secondary: { DEFAULT: "hsl(var(--secondary))", foreground: "hsl(var(--secondary-foreground))" },
-        destructive: { DEFAULT: "hsl(var(--destructive))", foreground: "hsl(var(--destructive-foreground))" },
-        muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
-        accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
-        card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
+        canvas: token("canvas"),
+        rail: token("rail"),
+        surface: token("surface"),
+        sunken: token("sunken"),
+        night: token("night"),
+        line: token("line"),
+        ink: { DEFAULT: token("ink"), soft: token("ink-soft"), faint: token("ink-faint"), inverse: token("ink-inverse") },
+        accent: { DEFAULT: token("accent"), ink: token("accent-ink") },
+        // Presence colours are the only saturated hues in the interface.
+        available: { DEFAULT: token("available"), ink: token("available-ink") },
+        busy: { DEFAULT: token("busy"), ink: token("busy-ink") },
+        away: { DEFAULT: token("away"), ink: token("away-ink") },
+        offline: { DEFAULT: token("offline"), ink: token("offline-ink") },
       },
-      borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
-      fontFamily: { sans: ["Segoe UI", "Inter", "system-ui", "sans-serif"] },
-      boxShadow: { glow: "0 0 42px var(--shadow-glow-color)", panel: "0 18px 70px var(--shadow-panel-color)" },
+      fontFamily: { sans: ["Archivo Variable", "Segoe UI Variable", "Segoe UI", "system-ui", "sans-serif"] },
+      fontSize: {
+        "2xs": ["0.6875rem", { lineHeight: "1rem" }],
+        xs: ["0.75rem", { lineHeight: "1.05rem" }],
+        sm: ["0.8438rem", { lineHeight: "1.25rem" }],
+        base: ["0.9375rem", { lineHeight: "1.4rem" }],
+        lg: ["1.125rem", { lineHeight: "1.5rem" }],
+        xl: ["1.5rem", { lineHeight: "1.8rem", letterSpacing: "-0.012em" }],
+      },
+      borderRadius: { sm: "5px", md: "8px", lg: "12px", xl: "18px" },
+      transitionTimingFunction: { spring: "cubic-bezier(.34,1.56,.64,1)", out: "cubic-bezier(.2,.7,.2,1)" },
+      screens: { wide: "1080px" },
     },
   },
   plugins: [],
