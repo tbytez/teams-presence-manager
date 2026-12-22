@@ -1,11 +1,15 @@
+use std::sync::Mutex;
+
 use chrono::{DateTime, Utc};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt};
 
+use crate::countdown;
 use crate::error::{AppError, Result};
+use crate::portable;
 use crate::state::AppState;
 use crate::storage::{app_config_dir, load_json_file, save_json_file};
 
@@ -16,9 +20,15 @@ const HOLD_FILE: &str = "update-hold.json";
 /// The first version that respects the update hold. Anything older would
 /// reinstall the latest release a minute after starting, undoing the rollback.
 const OLDEST_ROLLBACK: Version = Version::new(0, 2, 5);
+/// The first version published as a signed portable update.
+const OLDEST_PORTABLE_ROLLBACK: Version = Version::new(0, 2, 7);
 
 /// Background checks, manual checks and rollbacks must not install at once.
 static UPDATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The version whose restart the user stopped. Not offered again on its own
+/// until the app starts anew.
+static POSTPONED: Mutex<Option<Version>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,8 +129,31 @@ fn should_update(
     latest > current && (user_initiated || hold.is_none_or(|held| latest > held))
 }
 
+fn oldest_rollback() -> Version {
+    if portable::portable_executable().is_some() {
+        OLDEST_PORTABLE_ROLLBACK
+    } else {
+        OLDEST_ROLLBACK
+    }
+}
+
+/// A portable copy asks for the portable build; everything else keeps the
+/// updater's own choice.
+fn updater_builder(app: &AppHandle) -> UpdaterBuilder {
+    let builder = app.updater_builder();
+    if portable::portable_executable().is_some() {
+        builder.target(portable::UPDATE_TARGET)
+    } else {
+        builder
+    }
+}
+
 /// Releases that can be rolled back to, newest first.
-fn rollback_candidates(releases: Vec<GithubRelease>, current: &Version) -> Vec<PreviousVersion> {
+fn rollback_candidates(
+    releases: Vec<GithubRelease>,
+    current: &Version,
+    oldest: &Version,
+) -> Vec<PreviousVersion> {
     let mut found: Vec<(Version, Option<DateTime<Utc>>)> = releases
         .into_iter()
         .filter(|release| !release.draft && !release.prerelease)
@@ -134,7 +167,7 @@ fn rollback_candidates(releases: Vec<GithubRelease>, current: &Version) -> Vec<P
             let version = Version::parse(release.tag_name.trim_start_matches('v')).ok()?;
             Some((version, release.published_at))
         })
-        .filter(|(version, _)| version < current && *version >= OLDEST_ROLLBACK)
+        .filter(|(version, _)| version < current && version >= oldest)
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0));
     found
@@ -166,9 +199,8 @@ fn emit_update_state(app: &AppHandle, result: &UpdateCheckResult) {
 /// an update exists, while manual checks always report the outcome.
 pub async fn check_and_update(app: &AppHandle, user_initiated: bool) -> UpdateCheckResult {
     let _guard = UPDATE_LOCK.lock().await;
-    let hold = load_hold(&app.package_info().version);
-    let updater = match app
-        .updater_builder()
+    let hold = load_hold(&app.package_info().version).max(POSTPONED.lock().unwrap().clone());
+    let updater = match updater_builder(app)
         .version_comparator(move |current, release| {
             should_update(&current, &release.version, hold.as_ref(), user_initiated)
         })
@@ -206,14 +238,10 @@ pub async fn check_and_update(app: &AppHandle, user_initiated: bool) -> UpdateCh
 
     let version = update.version.to_string();
     tracing::info!("Update v{version} available, downloading");
-    send_notification(
-        app,
-        "Update available",
-        &format!(
-            "Teams Presence Manager v{version} is downloading and will install automatically."
-        ),
-    );
-    let result = download_and_install(app, &update, || Ok(())).await;
+    let result = download_and_install(app, &update, true, || Ok(())).await;
+    if result.status == "postponed" {
+        *POSTPONED.lock().unwrap() = Version::parse(&version).ok();
+    }
     if user_initiated && let Some(message) = &result.message {
         send_notification(app, "Update failed", message);
     }
@@ -221,22 +249,21 @@ pub async fn check_and_update(app: &AppHandle, user_initiated: bool) -> UpdateCh
 }
 
 /// Download, verify and install `update`, then restart. Only returns when
-/// something failed. `before_install` runs once the download is verified: on
-/// Windows the installer ends this process, so nothing can run after it.
+/// something failed or the user stopped the countdown. `before_install` runs
+/// last: on Windows the installer ends this process, so nothing can follow it.
 async fn download_and_install(
     app: &AppHandle,
     update: &Update,
+    count_down: bool,
     before_install: impl FnOnce() -> Result<()>,
 ) -> UpdateCheckResult {
     let version = update.version.to_string();
-    emit_update_state(
-        app,
-        &UpdateCheckResult {
-            status: "downloading",
-            version: Some(version.clone()),
-            message: None,
-        },
-    );
+    let state = |status| UpdateCheckResult {
+        status,
+        version: Some(version.clone()),
+        message: None,
+    };
+    emit_update_state(app, &state("downloading"));
     let outcome = async {
         let bytes = update
             .download(
@@ -245,38 +272,47 @@ async fn download_and_install(
                         "Update download progress: {chunk_length} of {content_length:?}"
                     );
                 },
-                || tracing::info!("v{version} downloaded, installing"),
+                || tracing::info!("v{version} downloaded"),
             )
             .await
             .map_err(|error| error.to_string())?;
+        if count_down {
+            emit_update_state(app, &state("ready"));
+            // Without a countdown there is no way to stop it, so do not go on.
+            let proceed = countdown::confirm_restart(app, &version)
+                .await
+                .map_err(|error| format!("Could not show the restart countdown: {error}"))?;
+            if !proceed {
+                return Ok(false);
+            }
+        }
         before_install().map_err(|error| error.user_message())?;
-        update.install(bytes).map_err(|error| error.to_string())
+        match portable::portable_executable() {
+            Some(exe) => {
+                portable::replace_executable(&exe, &bytes).map_err(|error| error.user_message())?
+            }
+            None => update.install(bytes).map_err(|error| error.to_string())?,
+        }
+        Ok(true)
     }
     .await;
 
-    if let Err(message) = outcome {
-        tracing::warn!("v{version} failed to install: {message}");
-        let result = UpdateCheckResult::error(Some(version), message);
-        emit_update_state(app, &result);
-        return result;
-    }
-    emit_update_state(
-        app,
-        &UpdateCheckResult {
-            status: "installed",
-            version: Some(version.clone()),
-            message: None,
-        },
-    );
-    send_notification(
-        app,
-        "Update installed",
-        &format!("v{version} installed — restarting Teams Presence Manager."),
-    );
-    // Give the notification a moment to flush before the process exits;
-    // the new version launches automatically.
-    std::thread::sleep(std::time::Duration::from_millis(800));
-    app.restart();
+    let result = match outcome {
+        Ok(true) => {
+            emit_update_state(app, &state("installed"));
+            app.restart();
+        }
+        Ok(false) => {
+            tracing::info!("The user stopped the restart into v{version}");
+            state("postponed")
+        }
+        Err(message) => {
+            tracing::warn!("v{version} failed to install: {message}");
+            UpdateCheckResult::error(Some(version.clone()), message)
+        }
+    };
+    emit_update_state(app, &result);
+    result
 }
 
 /// Earlier releases the user can go back to, plus any hold from a rollback.
@@ -292,7 +328,7 @@ pub async fn rollback_options(app: &AppHandle) -> Result<RollbackOptions> {
         .json()
         .await?;
     Ok(RollbackOptions {
-        versions: rollback_candidates(releases, current),
+        versions: rollback_candidates(releases, current, &oldest_rollback()),
         held_version: load_hold(current).map(|version| version.to_string()),
     })
 }
@@ -304,7 +340,7 @@ pub async fn roll_back(app: &AppHandle, version: &str) -> Result<UpdateCheckResu
     let current = app.package_info().version.clone();
     let target = Version::parse(version)
         .ok()
-        .filter(|target| *target < current && *target >= OLDEST_ROLLBACK)
+        .filter(|target| *target < current && *target >= oldest_rollback())
         .ok_or_else(|| AppError::InvalidInput(format!("Cannot roll back to '{version}'")))?;
     let endpoint = format!("{DOWNLOAD_BASE}/v{target}/latest.json")
         .parse()
@@ -313,8 +349,7 @@ pub async fn roll_back(app: &AppHandle, version: &str) -> Result<UpdateCheckResu
         AppError::Network(format!("Could not get v{target}: {error}"))
     };
     let expected = target.clone();
-    let update = app
-        .updater_builder()
+    let update = updater_builder(app)
         .endpoints(vec![endpoint])
         .map_err(unavailable)?
         .version_comparator(move |_, release| release.version == expected)
@@ -328,7 +363,7 @@ pub async fn roll_back(app: &AppHandle, version: &str) -> Result<UpdateCheckResu
     // Rolling back twice must keep skipping the newest version left behind.
     let previous_hold = load_hold(&current);
     let skip_through = previous_hold.clone().unwrap_or(current);
-    let result = download_and_install(app, &update, || save_hold(Some(&skip_through))).await;
+    let result = download_and_install(app, &update, false, || save_hold(Some(&skip_through))).await;
     if let Err(error) = save_hold(previous_hold.as_ref()) {
         tracing::warn!("Could not restore the update hold after a failed rollback: {error}");
     }
@@ -339,6 +374,10 @@ pub async fn roll_back(app: &AppHandle, version: &str) -> Result<UpdateCheckResu
 /// four hours. Failures are logged but never interrupt presence automation.
 pub async fn update_loop(app: AppHandle) {
     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    // By now the process this update replaced has surely exited.
+    if let Some(exe) = portable::portable_executable() {
+        portable::remove_retired(&exe);
+    }
     loop {
         check_and_update(&app, false).await;
         tokio::time::sleep(std::time::Duration::from_secs(4 * 60 * 60)).await;
@@ -391,6 +430,7 @@ mod tests {
                 release("nightly", false, "latest.json"),
             ],
             &v("0.2.10"),
+            &OLDEST_ROLLBACK,
         )
         .into_iter()
         .map(|previous| previous.version)

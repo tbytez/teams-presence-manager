@@ -1,6 +1,8 @@
 mod auth;
+mod countdown;
 mod error;
 mod graph;
+mod portable;
 mod prayer;
 mod scheduler;
 mod settings;
@@ -491,6 +493,11 @@ async fn check_updates(app: AppHandle) -> updater::UpdateCheckResult {
 }
 
 #[tauri::command]
+fn answer_update_restart(restart: bool) {
+    countdown::respond(restart);
+}
+
+#[tauri::command]
 async fn get_rollback_options(app: AppHandle) -> CommandResult<updater::RollbackOptions> {
     command_error(updater::rollback_options(&app).await)
 }
@@ -561,6 +568,7 @@ pub fn run() {
             preview_prayer_times,
             get_dashboard,
             check_updates,
+            answer_update_restart,
             get_rollback_options,
             roll_back,
         ])
