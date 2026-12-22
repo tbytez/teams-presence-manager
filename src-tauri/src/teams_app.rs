@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use crate::error::{AppError, Result};
 use crate::graph::PresenceInfo;
+use crate::teams_log;
 
 /// Only one menu interaction may run at a time.
 static UI_LOCK: Mutex<()> = Mutex::new(());
@@ -65,10 +66,23 @@ pub async fn set_status_message(message: Option<&str>, show_when_messaged: bool)
     run_blocking(move || platform::set_status_message(message.as_deref(), show_when_messaged)).await
 }
 
-/// Read the status shown on the Teams profile button, without opening anything.
-pub async fn read_presence() -> Result<PresenceInfo> {
+/// The current status, from Teams' log when possible. Safe to call often.
+/// The flag is true when the answer came from the window itself.
+pub async fn read_presence() -> Result<(PresenceInfo, bool)> {
+    let logged = tauri::async_runtime::spawn_blocking(teams_log::read_presence)
+        .await
+        .map_err(|error| AppError::Internal(format!("Reading the Teams log failed: {error}")))?;
+    match logged {
+        Some(info) => Ok((info, false)),
+        None => Ok((read_window_presence().await?, true)),
+    }
+}
+
+/// Read the status shown on the Teams profile button. Opens no menu, but can
+/// briefly un-minimize the window.
+pub async fn read_window_presence() -> Result<PresenceInfo> {
     let name = run_blocking(platform::read_profile_name).await?;
-    let availability = availability_from_name(&name).ok_or_else(|| {
+    let (availability, activity) = status_from_name(&name).ok_or_else(|| {
         AppError::TeamsApp(
             "Teams is open, but its status could not be read. Teams must use English as its display language."
                 .into(),
@@ -77,7 +91,7 @@ pub async fn read_presence() -> Result<PresenceInfo> {
     Ok(PresenceInfo {
         id: None,
         availability: Some(availability.to_string()),
-        activity: Some(availability.to_string()),
+        activity: Some(activity.to_string()),
         status_message: None,
     })
 }
@@ -112,29 +126,31 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
 }
 
 /// Profile button names look like "Your profile, status Do not disturb".
-fn availability_from_name(name: &str) -> Option<&'static str> {
+/// Returns availability and activity; the activity differs from the availability
+/// only when Teams itself detected what the user is doing (a call, a meeting…).
+fn status_from_name(name: &str) -> Option<(&'static str, &'static str)> {
     let name = normalize(name);
     // Only look after "status" so a display name cannot be read as a presence.
     let status = name.rsplit_once("status").map_or("", |(_, rest)| rest);
-    const PHRASES: [(&str, &str); 13] = [
-        ("do not disturb", "DoNotDisturb"),
-        ("presenting", "DoNotDisturb"),
-        ("focusing", "DoNotDisturb"),
-        ("be right back", "BeRightBack"),
-        ("in a call", "Busy"),
-        ("in a meeting", "Busy"),
-        ("on the phone", "Busy"),
-        ("busy", "Busy"),
-        ("out of office", "Away"),
-        ("away", "Away"),
-        ("offline", "Offline"),
-        ("invisible", "Offline"),
-        ("available", "Available"),
+    const PHRASES: [(&str, &str, &str); 13] = [
+        ("do not disturb", "DoNotDisturb", "DoNotDisturb"),
+        ("presenting", "DoNotDisturb", "Presenting"),
+        ("focusing", "DoNotDisturb", "Focusing"),
+        ("be right back", "BeRightBack", "BeRightBack"),
+        ("in a call", "Busy", "InACall"),
+        ("in a meeting", "Busy", "InAMeeting"),
+        ("on the phone", "Busy", "InACall"),
+        ("busy", "Busy", "Busy"),
+        ("out of office", "Away", "Away"),
+        ("away", "Away", "Away"),
+        ("offline", "Offline", "Offline"),
+        ("invisible", "Offline", "Offline"),
+        ("available", "Available", "Available"),
     ];
     PHRASES
         .iter()
-        .find(|(phrase, _)| contains_phrase(status, phrase))
-        .map(|(_, availability)| *availability)
+        .find(|(phrase, _, _)| contains_phrase(status, phrase))
+        .map(|(_, availability, activity)| (*availability, *activity))
 }
 
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
@@ -883,11 +899,7 @@ mod platform {
                 &VARIANT::from(UIA_CheckBoxControlTypeId.0),
             )
         }?;
-        let found = unsafe {
-            session
-                .root
-                .FindAll(TreeScope_Descendants, &condition)
-        }?;
+        let found = unsafe { session.root.FindAll(TreeScope_Descendants, &condition) }?;
         let mut boxes = Vec::new();
         for index in 0..unsafe { found.Length() }? {
             let element = unsafe { found.GetElement(index) }?;
@@ -928,7 +940,11 @@ mod platform {
         let (checkbox, label) = boxes
             .iter()
             .find(|(_, name)| normalize(name).contains("show when people message me"))
-            .or(if boxes.len() == 1 { boxes.first() } else { None })
+            .or(if boxes.len() == 1 {
+                boxes.first()
+            } else {
+                None
+            })
             .ok_or_else(|| {
                 AppError::TeamsApp(format!(
                     "Could not identify the visibility checkbox among: {}",
@@ -951,8 +967,7 @@ mod platform {
         };
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            let state = unsafe { toggle.CurrentToggleState() }
-                .unwrap_or(ToggleState_Off);
+            let state = unsafe { toggle.CurrentToggleState() }.unwrap_or(ToggleState_Off);
             if state == ToggleState_On {
                 return Ok(());
             }
@@ -1130,8 +1145,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn calls_are_told_apart_from_a_chosen_busy_status() {
+        let read = |name| status_from_name(name).unwrap();
+        assert_eq!(read("Your profile, status Busy"), ("Busy", "Busy"));
+        assert_eq!(read("Your profile, status In a call"), ("Busy", "InACall"));
+        assert_eq!(
+            read("Your profile, status Presenting"),
+            ("DoNotDisturb", "Presenting")
+        );
+    }
+
+    #[test]
     fn reads_status_from_profile_button() {
-        let read = |name| availability_from_name(name);
+        let read = |name| status_from_name(name).map(|(availability, _)| availability);
         assert_eq!(read("Your profile, status Available"), Some("Available"));
         assert_eq!(
             read("Your profile, status Do not disturb"),

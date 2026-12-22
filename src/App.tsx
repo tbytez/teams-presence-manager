@@ -2,7 +2,7 @@ import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { apiInvoke, listenEvent, openExternal,getAppVersion} from "./lib/tauri";
 import { Activity, BellRing, CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Copy, CopyPlus, Eraser, Eye, Globe2, Keyboard, Link2, Moon, Pause, Play, Plus, Power, RefreshCw, Save, Settings2, ShieldCheck, Sparkles, Sun, Trash2, Undo2, X } from "lucide-react";
-import type { AppSettings, AuthState, Dashboard, DayPreview, DeviceLoginFinished, DeviceLoginInfo, FixedRule, PrayerTimeInfo, SchedulerSnapshot, WindowInfo,UpdateCheckResult} from "./lib/types";
+import type { AppSettings, AuthState, Dashboard, DayPreview, DeviceLoginFinished, DeviceLoginInfo, FixedRule, PrayerTimeInfo, SchedulerSnapshot, WindowInfo,UpdateCheckResult,RollbackOptions} from "./lib/types";
 import { cn, countdownTo, dayLabels, formatCompactDateTime, formatDateTime, formatTimeRange, METHOD_PRESETS, PRESENCE_OPTIONS, presenceIndex, presenceLabel, presencePair, presenceTone, titleCase } from "./lib/utils";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
@@ -279,7 +279,25 @@ function Advanced({settings,dashboard,mutateSettings,launchAtLogin,toggleLaunch,
   <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/70 p-3"><div><div className="text-sm">Current version</div><div className="text-xs text-zinc-500">Checked automatically every 4 hours — updates install silently and restart the app.</div></div><span className="font-mono text-sm text-zinc-300">v{appVersion}</span></div>
   {updateState&&updateState.status!=="up-to-date"&&<div className={cn("rounded-lg border p-3 text-sm",updateState.status==="error"?"border-red-500/25 bg-red-500/10 text-red-200":"border-emerald-400/25 bg-emerald-400/10 text-emerald-200")}>{updateState.status==="downloading"?`Downloading v${updateState.version} — it will install and restart automatically`:updateState.status==="installed"?`v${updateState.version} installed — restarting`:updateState.message??"Update check failed"}</div>}
   <div className="flex items-center gap-3"><Button variant="secondary" disabled={checkingUpdates} onClick={()=>void checkForUpdates()}>{checkingUpdates?"Checking…":"Check for updates"}</Button>{updateState?.status==="up-to-date"&&<span className="text-xs text-emerald-300">Latest version installed</span>}</div>
+  <RollbackPanel busy={checkingUpdates||updateState?.status==="downloading"||updateState?.status==="installed"}/>
  </CardContent></Card></div>
+}
+
+function RollbackPanel({busy}:{busy:boolean}){
+ const [options,setOptions]=useState<RollbackOptions|null>(null);
+ const [selected,setSelected]=useState("");
+ const [confirming,setConfirming]=useState(false);
+ const [working,setWorking]=useState(false);
+ const [error,setError]=useState<string|null>(null);
+ async function load(){setError(null);try{const loaded=await apiInvoke<RollbackOptions>("get_rollback_options");setOptions(loaded);setSelected(loaded.versions[0]?.version??"")}catch(reason){setError(String(reason))}}
+ useEffect(()=>{void load()},[]);
+ async function rollBack(){setWorking(true);setError(null);try{const result=await apiInvoke<UpdateCheckResult>("roll_back",{version:selected});if(result.status==="error")setError(result.message??"Rollback failed")}catch(reason){setError(String(reason))}finally{setWorking(false);setConfirming(false)}}
+ return <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3"><div><div className="text-sm">Previous versions</div><div className="text-xs text-zinc-500">Go back if an update causes problems. Your settings are kept, and automatic updates wait for a version newer than the one you left.</div></div>
+  {options?.heldVersion&&<div className="rounded-md border border-amber-400/25 bg-amber-400/10 p-2 text-xs text-amber-200">Rolled back. Automatic updates resume after v{options.heldVersion}; use “Check for updates” to return to the latest version now.</div>}
+  {options&&options.versions.length===0&&<div className="text-xs text-zinc-500">No earlier version to go back to yet. Rollback works for v0.2.5 and later.</div>}
+  {options&&options.versions.length>0&&<div className="flex flex-wrap items-center gap-2"><NativeSelect aria-label="Version to go back to" value={selected} disabled={working} onChange={e=>{setSelected(e.target.value);setConfirming(false)}}>{options.versions.map(v=><option key={v.version} value={v.version}>v{v.version}{v.publishedAt?` — ${new Date(v.publishedAt).toLocaleDateString([], {month:"short",day:"numeric",year:"numeric"})}`:""}</option>)}</NativeSelect>{confirming?<><Button disabled={busy||working} onClick={()=>void rollBack()}>{working?"Installing…":`Install v${selected} and restart`}</Button><Button variant="ghost" disabled={working} onClick={()=>setConfirming(false)}>Cancel</Button></>:<Button variant="secondary" disabled={busy} onClick={()=>setConfirming(true)}>Roll back</Button>}</div>}
+  {error&&<div className="flex items-center justify-between gap-2 text-xs text-red-200"><span>{error}</span>{!options&&<Button variant="ghost" size="sm" onClick={()=>void load()}>Retry</Button>}</div>}
+ </div>
 }
 
 const ONBOARDING_STEPS:Array<{id:string;title:string;icon:typeof Globe2}> = [

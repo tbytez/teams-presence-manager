@@ -29,11 +29,15 @@ flowchart TD
     paused -->|"no"| override{"Manual override active?"}
     override -->|"yes"| leave["Leave the manual presence alone"]
     override -->|"no"| window{"Inside a scheduled window?"}
-    window -->|"yes — highest priority wins"| write["Write that presence<br>(Graph mode refreshes every 4 min)"]
+    window -->|"yes — highest priority wins"| busy{"Busy or DND in Teams,<br>not set by this app?"}
+    busy -->|"yes"| wait["Wait — recheck every minute<br>until you are free"]
+    busy -->|"no"| write["Write that presence<br>(Graph mode refreshes every 4 min)"]
     window -->|"no"| outside{"Outside-window action"}
     outside -->|"fallback"| fallback["Write fallback presence"]
     outside -->|"clear"| clear["Clear the presence this app set"]
 ```
+
+If you are busy when a change is due — a call, a meeting, or a Busy/Do not disturb you picked yourself — the app leaves your status alone and applies the change once you are free, provided its window is still running. In Teams app mode, resetting the status after a window waits the same way. Changes you make from this app (tray or dashboard) always apply immediately.
 
 In Graph mode, writes use `setPresence` (an application session), never `setUserPreferredPresence` — so the app coexists with your real activity instead of trampling it.
 
@@ -47,6 +51,7 @@ In Graph mode, writes use `setPresence` (an application session), never `setUser
 - **Prayer automation** — offline calculation (no API), Egyptian General Authority angles by default, per-prayer offsets/durations/presence, fully tunable
 - **Light & dark themes** — follows the OS, one-click override
 - **Automatic updates** — checks GitHub releases every 4 hours, cryptographically verifies, installs silently, restarts
+- **Rollback** — go back to an earlier version (v0.2.5 or later) from Advanced → App updates; automatic updates then wait for a release newer than the one you left
 - Secure token storage in the OS keychain/credential manager; device-code sign-in, no client secret
 
 ## Install
@@ -68,6 +73,7 @@ The default for new Windows installs. The app picks your status in the Teams des
 
 - Keep the Teams window open or minimized, not closed to the tray
 - Teams must use English as its display language
+- To see your current status, the app reads the status and call lines in Teams’ own log files on your PC; nothing from them is stored or sent anywhere. If the log is missing, quiet for 10 minutes, or covers two accounts, it reads the Teams window instead, which can briefly un-minimize it
 - The profile menu opens briefly at each scheduled change; a status you pick yourself mid-window is left alone
 - Status messages are set through the same menu automation, but do not expire on their own — the app updates or clears them at each change
 - Teams can still show Away when the PC is idle or locked

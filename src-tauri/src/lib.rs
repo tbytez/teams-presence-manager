@@ -7,6 +7,7 @@ mod settings;
 mod state;
 mod storage;
 mod teams_app;
+mod teams_log;
 mod tray;
 mod updater;
 
@@ -212,7 +213,7 @@ async fn refresh_presence(app: AppHandle) -> CommandResult<PresenceInfo> {
         state.settings.lock().unwrap().clone()
     };
     if settings.presence_backend == PresenceBackend::TeamsApp {
-        return command_error(teams_app::read_presence().await);
+        return command_error(teams_app::read_presence().await.map(|(info, _)| info));
     }
     let client = command_error(graph_client_for_app(&app, &settings).await)?;
     command_error(client.presence().await)
@@ -367,7 +368,7 @@ async fn get_dashboard(app: AppHandle) -> Dashboard {
             .get_webview_window("main")
             .is_some_and(|window| window.is_visible().unwrap_or(false));
         if visible {
-            match teams_app::read_presence().await {
+            match teams_app::read_presence().await.map(|(info, _)| info) {
                 Ok(value) => presence = Some(value),
                 Err(error) => presence_error = Some(error.user_message()),
             }
@@ -489,6 +490,16 @@ async fn check_updates(app: AppHandle) -> updater::UpdateCheckResult {
     updater::check_and_update(&app, true).await
 }
 
+#[tauri::command]
+async fn get_rollback_options(app: AppHandle) -> CommandResult<updater::RollbackOptions> {
+    command_error(updater::rollback_options(&app).await)
+}
+
+#[tauri::command]
+async fn roll_back(version: String, app: AppHandle) -> CommandResult<updater::UpdateCheckResult> {
+    command_error(updater::roll_back(&app, &version).await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -550,6 +561,8 @@ pub fn run() {
             preview_prayer_times,
             get_dashboard,
             check_updates,
+            get_rollback_options,
+            roll_back,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

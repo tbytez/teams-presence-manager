@@ -14,6 +14,10 @@ cd "$(dirname "$0")/.."
 REPO="tbytez/teams-presence-manager"
 VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
 TAG="v$VERSION"
+# The tag must point at the source these artifacts are built from, which has to
+# be committed and pushed (on any branch) for GitHub to accept it.
+COMMIT=$(git rev-parse HEAD)
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "error: uncommitted changes"; exit 1; }
 echo "==> Building v$VERSION artifacts"
 
 ./scripts/package-windows.sh
@@ -89,6 +93,6 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
 else
   NOTES_FLAG=(--generate-notes)
   [ -n "${1:-}" ] && [ -f "${1:-}" ] && NOTES_FLAG=(--notes-file "$1")
-  gh release create "$TAG" --repo "$REPO" --title "Teams Presence Manager $TAG" "${NOTES_FLAG[@]}" "$STAGING"/*
+  gh release create "$TAG" --repo "$REPO" --target "$COMMIT" --title "Teams Presence Manager $TAG" "${NOTES_FLAG[@]}" "$STAGING"/*
 fi
 echo "==> Released: https://github.com/$REPO/releases/tag/$TAG"

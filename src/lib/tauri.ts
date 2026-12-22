@@ -57,6 +57,8 @@ export async function apiInvoke<T>(command:string,args?:Record<string,unknown>):
   if(command==="get_schedule_preview") return demoPreview() as T;
   if(command==="apply_presence_now") return {applied:true,until:iso(1800000)} as T;
   if(command==="check_updates") return {status:"up-to-date",version:null,message:null} as T;
+  if(command==="get_rollback_options") return {versions:[{version:"0.2.6",publishedAt:iso(-86400000)},{version:"0.2.5",publishedAt:iso(-172800000)}],heldVersion:null} as T;
+  if(command==="roll_back") return {status:"error",version:null,message:"Not available in the demo"} as T;
   return null as T;
 }
 export async function getAppVersion():Promise<string> { if(inTauri) return getVersion(); return "dev"; }
