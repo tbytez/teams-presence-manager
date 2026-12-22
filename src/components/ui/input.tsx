@@ -47,8 +47,9 @@ export function NumberInput({ value, onChange, min, max, unit, stepBy, className
         if (value !== clamp(value)) onChange(clamp(value));
         onBlur?.(event);
       }}
-      className="h-full min-w-0 flex-1 bg-transparent text-inherit tabular-nums outline-none"
-      style={stepBy ? { textAlign: unit ? "right" : "center" } : undefined}
+      className={cn("h-full bg-transparent text-inherit tabular-nums outline-none", stepBy ? "text-center" : "min-w-0 flex-1")}
+      // Between the buttons the field is exactly as wide as its number, so a sign or third digit is never cut off.
+      style={stepBy ? { width: `calc(${Math.max(1, (draft ?? String(value)).length)}ch + 4px)` } : undefined}
     />
   );
   const step = (direction: 1 | -1) => (
@@ -64,11 +65,14 @@ export function NumberInput({ value, onChange, min, max, unit, stepBy, className
     </button>
   );
   return (
-    <div className={cn("control flex items-center gap-1 focus-within:border-transparent focus-within:outline focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-accent", stepBy && "px-0", className)}>
-      {stepBy && step(-1)}
-      {input}
-      {unit && <span className={cn("shrink-0 text-ink-faint", stepBy && "flex-1")}>{unit}</span>}
-      {stepBy && step(1)}
+    <div className={cn("control flex items-center focus-within:border-transparent focus-within:outline focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-accent", stepBy ? "px-0" : "gap-1", className)}>
+      {stepBy ? (
+        <>
+          {step(-1)}
+          <label className="flex h-full min-w-0 flex-1 cursor-text items-center justify-center gap-0.5">{input}{unit && <span className="shrink-0 text-ink-faint">{unit}</span>}</label>
+          {step(1)}
+        </>
+      ) : <>{input}{unit && <span className="shrink-0 text-ink-faint">{unit}</span>}</>}
     </div>
   );
 }

@@ -83,76 +83,78 @@ export function DaySky({ sun, nowMinute, segments, prayers, outsideLabel, childr
 
       <div role="img" aria-label={`Today's schedule. ${summary}.`} className="relative cursor-crosshair touch-none" style={{ height: CHART_HEIGHT }} onPointerMove={follow} onPointerDown={follow} onPointerLeave={() => setScrub(null)}>
         <div className="absolute inset-x-0 h-px bg-white/35" style={{ top: HORIZON }} />
-        <div ref={track} className="absolute inset-y-0 left-6 right-6 wide:left-9 wide:right-9">
-          <svg viewBox={`0 0 1440 ${CHART_HEIGHT}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
-            <defs>
-              <clipPath id="sky-above"><rect x="0" y="-20" width="1440" height={HORIZON + 20} /></clipPath>
-              <clipPath id="sky-below"><rect x="0" y={HORIZON} width="1440" height="60" /></clipPath>
-            </defs>
-            <path d={path} clipPath="url(#sky-above)" className="fill-none stroke-white [stroke-width:1.75] [vector-effect:non-scaling-stroke]" />
-            <path d={path} clipPath="url(#sky-below)" className="fill-none stroke-white/30 [stroke-dasharray:3_4] [stroke-width:1.5] [vector-effect:non-scaling-stroke]" />
-          </svg>
+        <div className="frame h-full">
+          <div ref={track} className="relative h-full">
+            <svg viewBox={`0 0 1440 ${CHART_HEIGHT}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
+              <defs>
+                <clipPath id="sky-above"><rect x="0" y="-20" width="1440" height={HORIZON + 20} /></clipPath>
+                <clipPath id="sky-below"><rect x="0" y={HORIZON} width="1440" height="60" /></clipPath>
+              </defs>
+              <path d={path} clipPath="url(#sky-above)" className="fill-none stroke-white [stroke-width:1.75] [vector-effect:non-scaling-stroke]" />
+              <path d={path} clipPath="url(#sky-below)" className="fill-none stroke-white/30 [stroke-dasharray:3_4] [stroke-width:1.5] [vector-effect:non-scaling-stroke]" />
+            </svg>
 
-          {prayers.map((prayer) => {
-            const at = parseClock(prayer.localTime);
-            if (at === null) return null;
-            const top = y(altitudeAt(sun, at));
-            const near = scrub !== null && Math.abs(scrub - at) <= 12; // The sun is passing over it.
-            return (
-              <React.Fragment key={prayer.prayer}>
-                <span className="absolute w-px -translate-x-1/2 bg-white/25" style={{ left: percent(at), top, height: Math.max(0, MARKS - top - 2) }} />
-                <span className={cn("absolute size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-white transition-transform duration-300 ease-spring", near && "scale-[1.7]", prayer.enabled ? "bg-white" : "bg-night")} style={{ left: percent(at), top }} />
-                <span className={cn("type-narrow absolute -translate-x-1/2 text-center text-2xs leading-[13px]", prayer.prayer === "sunrise" && "hidden wide:block")} style={{ left: percent(at), top: MARKS }}>
-                  <span className="block font-semibold">{prayer.displayName}</span>
-                  <span className="block whitespace-nowrap tabular-nums text-white/80">{formatMinuteShort(at)}</span>
-                </span>
-              </React.Fragment>
-            );
-          })}
-
-          <div className="absolute inset-x-0 overflow-hidden rounded-md bg-white/10" style={{ top: STRIP, height: STRIP_HEIGHT }}>
-            {segments.map(({ from, to, window }) => (
-              <div key={`${window.key}-${from}`} className={cn("absolute inset-y-0 border-r border-night/70 transition-opacity duration-200", hovered && hovered.from !== from && "opacity-45", HUE_BG[presenceHue(window.availability)])} style={{ left: percent(from), width: percent(to - from) }} />
-            ))}
-            <div className="absolute inset-y-0 left-0 bg-night/60" style={{ width: percent(nowMinute) }} />
-            {segments.map(({ from, to, window }) => {
-              // Label what is left of a running window, or all of a finished one.
-              const past = to <= nowMinute;
-              const start = past ? from : Math.max(from, nowMinute);
-              if (((to - start) / 1440) * trackWidth < labelWidth(window.label)) return null;
-              return <span key={`${window.key}-${from}`} className={cn("type-narrow absolute inset-y-0 flex items-center whitespace-nowrap px-2.5 text-xs font-semibold", past ? "text-white/85" : "text-night")} style={{ left: percent(start) }}>{window.label}</span>;
+            {prayers.map((prayer) => {
+              const at = parseClock(prayer.localTime);
+              if (at === null) return null;
+              const top = y(altitudeAt(sun, at));
+              const near = scrub !== null && Math.abs(scrub - at) <= 12; // The sun is passing over it.
+              return (
+                <React.Fragment key={prayer.prayer}>
+                  <span className="absolute w-px -translate-x-1/2 bg-white/25" style={{ left: percent(at), top, height: Math.max(0, MARKS - top - 2) }} />
+                  <span className={cn("absolute size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-white transition-transform duration-300 ease-spring", near && "scale-[1.7]", prayer.enabled ? "bg-white" : "bg-night")} style={{ left: percent(at), top }} />
+                  <span className={cn("type-narrow absolute -translate-x-1/2 text-center text-2xs leading-[13px]", prayer.prayer === "sunrise" && "hidden wide:block")} style={{ left: percent(at), top: MARKS }}>
+                    <span className="block font-semibold">{prayer.displayName}</span>
+                    <span className="block whitespace-nowrap tabular-nums text-white/80">{formatMinuteShort(at)}</span>
+                  </span>
+                </React.Fragment>
+              );
             })}
+
+            <div className="absolute inset-x-0 overflow-hidden rounded-md bg-white/10" style={{ top: STRIP, height: STRIP_HEIGHT }}>
+              {segments.map(({ from, to, window }) => (
+                <div key={`${window.key}-${from}`} className={cn("absolute inset-y-0 border-r border-night/70 transition-opacity duration-200", hovered && hovered.from !== from && "opacity-45", HUE_BG[presenceHue(window.availability)])} style={{ left: percent(from), width: percent(to - from) }} />
+              ))}
+              <div className="absolute inset-y-0 left-0 bg-night/60" style={{ width: percent(nowMinute) }} />
+              {segments.map(({ from, to, window }) => {
+                // Label what is left of a running window, or all of a finished one.
+                const past = to <= nowMinute;
+                const start = past ? from : Math.max(from, nowMinute);
+                if (((to - start) / 1440) * trackWidth < labelWidth(window.label)) return null;
+                return <span key={`${window.key}-${from}`} className={cn("type-narrow absolute inset-y-0 flex items-center whitespace-nowrap px-2.5 text-xs font-semibold", past ? "text-white/85" : "text-night")} style={{ left: percent(start) }}>{window.label}</span>;
+              })}
+            </div>
+
+            {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((hour) => (
+              <span
+                key={hour}
+                className={cn("type-narrow absolute whitespace-nowrap text-2xs tabular-nums text-white/75 transition-opacity", hour === 0 ? "" : hour === 24 ? "-translate-x-full" : "-translate-x-1/2")}
+                style={{ left: percent(hour * 60), top: STRIP + STRIP_HEIGHT + 7, opacity: Math.abs(hour * 60 - nowMinute) < 100 ? 0 : 1 }}
+              >
+                {formatHour(hour)}
+              </span>
+            ))}
+
+            <div className="absolute w-px -translate-x-1/2 bg-white" style={{ left: percent(nowMinute), top: STRIP - 5, height: STRIP_HEIGHT + 10 }} />
+            <span className="absolute whitespace-nowrap text-2xs font-bold tabular-nums" style={{ left: percent(nowMinute), top: STRIP + STRIP_HEIGHT + 7, transform: `translateX(-${(nowMinute / 1440) * 100}%)` }}>{formatMinute(nowMinute)}</span>
+
+            <div
+              data-below={altitude < -0.8}
+              className="sun-body absolute -ml-[11px] -mt-[11px] size-[22px] rounded-full transition-[left,top,background,box-shadow] ease-out"
+              style={{ left: percent(minute), top: y(altitude), transitionDuration: scrub === null ? ".45s" : ".09s" }}
+            />
+
+            {scrub !== null && (
+              <>
+                <div className="pointer-events-none absolute w-px -translate-x-1/2 bg-white/70" style={{ left: percent(scrub), top: y(altitude) + 12, height: STRIP + STRIP_HEIGHT - y(altitude) - 12 }} />
+                <div className="pointer-events-none absolute z-10 flex h-8 items-center gap-2 whitespace-nowrap rounded-md bg-night px-3 text-xs text-white shadow-[var(--lift)]" style={{ left: percent(scrub), top: MARKS - 4, transform: `translateX(-${(scrub / 1440) * 100}%)` }}>
+                  <span className="font-semibold tabular-nums">{formatMinute(scrub)}</span>
+                  {hovered && <PresenceGlyph availability={hovered.window.availability} className="size-3.5" />}
+                  <span className="text-white/85">{hovered ? `${presenceLabel(hovered.window.availability, hovered.window.activity)}, ${hovered.window.label}` : outsideLabel}</span>
+                </div>
+              </>
+            )}
           </div>
-
-          {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((hour) => (
-            <span
-              key={hour}
-              className={cn("type-narrow absolute whitespace-nowrap text-2xs tabular-nums text-white/75 transition-opacity", hour === 0 ? "" : hour === 24 ? "-translate-x-full" : "-translate-x-1/2")}
-              style={{ left: percent(hour * 60), top: STRIP + STRIP_HEIGHT + 7, opacity: Math.abs(hour * 60 - nowMinute) < 100 ? 0 : 1 }}
-            >
-              {formatHour(hour)}
-            </span>
-          ))}
-
-          <div className="absolute w-px -translate-x-1/2 bg-white" style={{ left: percent(nowMinute), top: STRIP - 5, height: STRIP_HEIGHT + 10 }} />
-          <span className="absolute whitespace-nowrap text-2xs font-bold tabular-nums" style={{ left: percent(nowMinute), top: STRIP + STRIP_HEIGHT + 7, transform: `translateX(-${(nowMinute / 1440) * 100}%)` }}>{formatMinute(nowMinute)}</span>
-
-          <div
-            data-below={altitude < -0.8}
-            className="sun-body absolute -ml-[11px] -mt-[11px] size-[22px] rounded-full transition-[left,top,background,box-shadow] ease-out"
-            style={{ left: percent(minute), top: y(altitude), transitionDuration: scrub === null ? ".45s" : ".09s" }}
-          />
-
-          {scrub !== null && (
-            <>
-              <div className="pointer-events-none absolute w-px -translate-x-1/2 bg-white/70" style={{ left: percent(scrub), top: y(altitude) + 12, height: STRIP + STRIP_HEIGHT - y(altitude) - 12 }} />
-              <div className="pointer-events-none absolute z-10 flex h-8 items-center gap-2 whitespace-nowrap rounded-md bg-night px-3 text-xs text-white shadow-[var(--lift)]" style={{ left: percent(scrub), top: MARKS - 4, transform: `translateX(-${(scrub / 1440) * 100}%)` }}>
-                <span className="font-semibold tabular-nums">{formatMinute(scrub)}</span>
-                {hovered && <PresenceGlyph availability={hovered.window.availability} className="size-3.5" />}
-                <span className="text-white/85">{hovered ? `${presenceLabel(hovered.window.availability, hovered.window.activity)}, ${hovered.window.label}` : outsideLabel}</span>
-              </div>
-            </>
-          )}
         </div>
       </div>
     </section>

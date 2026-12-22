@@ -35,7 +35,8 @@ export default {
       },
       borderRadius: { sm: "5px", md: "8px", lg: "12px", xl: "18px" },
       transitionTimingFunction: { spring: "cubic-bezier(.34,1.56,.64,1)", out: "cubic-bezier(.2,.7,.2,1)" },
-      screens: { wide: "1080px" },
+      // `wide` opens the sidebar; `broad` is a maximized window, where pages go side by side.
+      screens: { wide: "1080px", broad: "1600px" },
     },
   },
   plugins: [],

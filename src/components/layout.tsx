@@ -5,7 +5,7 @@ import { Switch } from "./ui/switch";
 
 export function Page({ title, intro, actions, children }: { title: string; intro: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-[1080px] px-6 pb-28 pt-8 wide:px-9">
+    <div className="frame pb-28 pt-8">
       <header className="mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="max-w-[60ch]">
           <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight">{title}</h1>

@@ -79,7 +79,7 @@ export function Overview({ settings, dashboard, week, now, paused, overridden, s
   return (
     <div>
       <DaySky sun={sun} nowMinute={nowMinute} segments={segments} prayers={settings.prayer.enabled ? dashboard?.prayerTimesToday ?? [] : []} outsideLabel={outsideLabel}>
-        <div className="px-6 pt-5 wide:px-9">
+        <div className="frame pt-5">
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-medium">{dateFromKey(today).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</p>
             <div className="flex gap-2">
@@ -106,17 +106,17 @@ export function Overview({ settings, dashboard, week, now, paused, overridden, s
         </div>
       </DaySky>
 
-      <div className="mx-auto max-w-[1180px] px-6 pb-28 pt-7 wide:px-9">
+      <div className="frame pb-28 pt-7">
         {(problem || staleWrite) && (
           <div className="mb-7 space-y-2">
             {problem && <Notice tone="error">{problem}{(scheduler?.consecutiveFailures ?? 0) > 0 && ` Failed ${scheduler?.consecutiveFailures} times in a row. The app keeps retrying.`}</Notice>}
             {staleWrite && <Notice tone="warning">Teams has not been updated since {formatMoment(scheduler?.lastWriteAt, now, zone)}. Check that you are still signed in under Connection.</Notice>}
           </div>
         )}
-        <div className="grid gap-x-10 gap-y-9 min-[900px]:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid gap-x-10 gap-y-9 min-[900px]:grid-cols-[minmax(0,1fr)_340px] broad:grid-cols-[minmax(0,1fr)_400px_320px]">
           <Section title="Coming up"><Upcoming windows={scheduler?.nextWindows ?? []} next={next} now={now} zone={zone} live={settings.schedulerEnabled && !paused} onDisableSource={onDisableSource} /></Section>
 
-          <div className="space-y-8">
+          <div className="space-y-8 broad:contents broad:space-y-0">
             <Section title="Set your status">
               <div className="space-y-4 rounded-lg bg-surface p-4">
                 <div role="radiogroup" aria-label="Status" className="grid grid-cols-2 gap-1.5">
@@ -184,7 +184,7 @@ function Upcoming({ windows, next, now, zone, live, onDisableSource }: { windows
                   <PresenceGlyph availability={window.availability} className="size-5" markClass="stroke-canvas" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 truncate font-medium">{window.label}{window.kind === "prayer" && <Moon aria-hidden className="size-3.5 text-ink-faint" />}</div>
-                    <div className="truncate text-xs text-ink-faint">{presenceKind(window.availability) === "unknown" ? window.availability : presenceLabel(window.availability, window.activity)} until {formatTime(window.end, zone)}</div>
+                    <div className="text-xs text-ink-faint">{presenceKind(window.availability) === "unknown" ? window.availability : presenceLabel(window.availability, window.activity)} until {formatTime(window.end, zone)}</div>
                   </div>
                   {isNext && live && <span className="shrink-0 rounded-md bg-accent/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-accent-ink">in {countdownTo(window.start, now)}</span>}
                   {(window.ruleId || window.prayer) && <Button variant="quiet" size="sm" className="text-ink-faint" title={`Turn off the rule behind ${window.label}`} onClick={() => onDisableSource(window)}>Turn off</Button>}
